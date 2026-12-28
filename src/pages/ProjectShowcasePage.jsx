@@ -73,7 +73,7 @@ const ProjectShowcasePage = () => {
 
         <Link
           className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#4dffb7] text-black font-bold tracking-[0.2em] uppercase shadow-[0_16px_40px_rgba(77,255,183,0.2)] transition-transform duration-150 hover:-translate-y-0.5"
-          to="/events/project-showcase/register"
+          to="/showcase"
         >
           Register Now
         </Link>
