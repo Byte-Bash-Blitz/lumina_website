@@ -506,6 +506,9 @@ const LuminaCraftWorld = () => {
           <RegistrationBook
             registrationOpen={stats.registrationOpen}
             isDemo={stats.isDemo}
+            initialBookedSlots={stats.bookedSlots}
+            totalRegistered={stats.total}
+            freshSessionKey={freshSessionKey}
             onClose={() => setPhase('landing')}
             onOpenLookup={() => setShowLookup(true)}
             onSuccess={handleRegistrationSuccess}
@@ -910,6 +913,7 @@ const LuminaCraftWorld = () => {
               <button
                 type="button"
                 onClick={() => {
+                  refreshStats()
                   setPhase('book')
                   engineRef.current?.setPhase('book')
                 }}
@@ -991,12 +995,13 @@ const LuminaCraftWorld = () => {
             </>
           )}
 
-          {/* Phase 4: Enchanted 3-Page Registration Book */}
+          {/* Phase 4: Clean Modern 3-Page Registration Form */}
           {phase === 'book' && (
             <RegistrationBook
               registrationOpen={stats.registrationOpen}
               isDemo={stats.isDemo}
               initialBookedSlots={stats.bookedSlots}
+              totalRegistered={stats.total}
               freshSessionKey={freshSessionKey}
               onClose={handleCloseToExplore}
               onOpenLookup={() => setShowLookup(true)}

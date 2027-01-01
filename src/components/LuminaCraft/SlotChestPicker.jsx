@@ -1,45 +1,11 @@
 import React, { useMemo, useState } from 'react'
+import { Check, Clock, Lock } from 'lucide-react'
 import {
   SHOWCASE_CONFIG,
   formatMinutes12h,
   normalizeDayLabel,
   parseSlotNumber,
 } from './showcaseConfig'
-
-const PixelIcon = ({ kind }) => {
-  if (kind === 'selected') {
-    return (
-      <svg viewBox="0 0 8 8" style={{ width: 16, height: 16, flexShrink: 0, imageRendering: 'pixelated' }} aria-hidden="true">
-        <rect x="3" y="0" width="2" height="1" fill="#fff0f6" />
-        <rect x="2" y="1" width="4" height="1" fill="#f9a8d4" />
-        <rect x="1" y="2" width="6" height="3" fill="#ec4899" />
-        <rect x="2" y="2" width="2" height="2" fill="#fce7f3" />
-        <rect x="2" y="5" width="4" height="1" fill="#be185d" />
-        <rect x="3" y="6" width="2" height="1" fill="#831843" />
-      </svg>
-    )
-  }
-  if (kind === 'booked') {
-    return (
-      <svg viewBox="0 0 8 8" style={{ width: 16, height: 16, flexShrink: 0, imageRendering: 'pixelated' }} aria-hidden="true">
-        <rect x="2" y="0" width="4" height="1" fill="#d1d5db" />
-        <rect x="2" y="1" width="1" height="2" fill="#d1d5db" />
-        <rect x="5" y="1" width="1" height="2" fill="#9ca3af" />
-        <rect x="1" y="3" width="6" height="4" fill="#9ca3af" />
-        <rect x="2" y="3" width="4" height="1" fill="#e5e7eb" />
-        <rect x="3" y="4" width="2" height="2" fill="#1f2937" />
-      </svg>
-    )
-  }
-  return (
-    <svg viewBox="0 0 8 8" style={{ width: 16, height: 16, flexShrink: 0, imageRendering: 'pixelated' }} aria-hidden="true">
-      <rect x="2" y="1" width="4" height="1" fill="#a7f3d0" />
-      <rect x="1" y="2" width="6" height="4" fill="#22c55e" />
-      <rect x="2" y="2" width="2" height="2" fill="#86efac" />
-      <rect x="2" y="6" width="4" height="1" fill="#15803d" />
-    </svg>
-  )
-}
 
 function compactRange(slotNum) {
   const s = SHOWCASE_CONFIG.slotStartMinutes + (slotNum - 1) * SHOWCASE_CONFIG.slotDurationMinutes
@@ -50,7 +16,7 @@ function compactRange(slotNum) {
 }
 
 function buildDaySlots(bookedList) {
-  const cap = SHOWCASE_CONFIG.maxSlotsPerDay || 14 // STRICTLY 14 slots per day (7:10–9:30 PM)
+  const cap = SHOWCASE_CONFIG.maxSlotsPerDay || 14 // Strictly 14 slots per day (7:10–9:30 PM IST)
   const bookedSet = new Set(
     (bookedList || [])
       .map((lbl) => {
@@ -70,13 +36,13 @@ function buildDaySlots(bookedList) {
       booked: bookedSet.has(label),
     })
   }
+  const bookedCount = list.filter((s) => s.booked).length
   return {
     list,
-    openCount: list.filter((s) => !s.booked).length,
+    bookedCount,
+    openCount: list.length - bookedCount,
   }
 }
-
-const monoStyle = { fontFamily: '"Courier New", ui-monospace, monospace' }
 
 const SlotChestPicker = ({
   bookedSlots,
@@ -86,6 +52,8 @@ const SlotChestPicker = ({
   warning,
   onSelect,
 }) => {
+  const capPerDay = SHOWCASE_CONFIG.maxSlotsPerDay || 14
+  const totalCap = capPerDay * 2
   const day1Key = SHOWCASE_CONFIG.day1Label // 'Jan 9'
   const day2Key = SHOWCASE_CONFIG.day2Label // 'Jan 10'
   const normSelectedDay = selectedDay ? normalizeDayLabel(selectedDay) : ''
@@ -95,6 +63,9 @@ const SlotChestPicker = ({
   const day2 = useMemo(() => buildDaySlots(bookedSlots?.[day2Key] || []), [bookedSlots, day2Key])
   const current = activeDay === day2Key ? day2 : day1
 
+  const totalBooked = day1.bookedCount + day2.bookedCount
+  const totalOpen = totalCap - totalBooked
+
   const selectedTime = useMemo(() => {
     if (!selectedSlot) return ''
     return compactRange(parseSlotNumber(selectedSlot))
@@ -103,17 +74,38 @@ const SlotChestPicker = ({
   return (
     <section
       aria-label="Choose showcase time slot"
-      className="p-3 sm:p-4 space-y-3"
-      style={{
-        backgroundColor: '#3a261d',
-        border: '4px solid #1f130d',
-        borderTopColor: '#7d5740',
-        borderLeftColor: '#7d5740',
-        boxShadow: 'inset 0 0 0 2px rgba(0,0,0,0.28)',
-      }}
+      className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-3.5"
     >
-      {/* Jan 9 / Jan 10 Tabs (auto-synced — no manual button!) */}
-      <div className="grid grid-cols-2 gap-2">
+      {/* Live Count & Auto-Sync Status Bar (no manual sync button) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700 tabular-nums">
+          <span className="font-semibold text-slate-900">
+            {totalBooked} / {totalCap} booked
+          </span>
+          <span className="text-slate-400">·</span>
+          <span className="text-emerald-700 font-medium">{totalOpen} open</span>
+        </div>
+
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border ${
+            loading
+              ? 'bg-amber-50 border-amber-200 text-amber-700'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+          }`}
+          aria-live="polite"
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              loading ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'
+            }`}
+            aria-hidden="true"
+          />
+          {loading ? 'Syncing…' : 'Live · Auto-synced'}
+        </span>
+      </div>
+
+      {/* Day Segmented Switcher */}
+      <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-200/70">
         {[
           { key: day1Key, info: day1 },
           { key: day2Key, info: day2 },
@@ -125,208 +117,137 @@ const SlotChestPicker = ({
               key={key}
               type="button"
               onClick={() => setActiveDay(key)}
-              className="py-2 px-2.5 text-left"
-              style={{
-                backgroundColor: active ? '#f5ead4' : '#261812',
-                color: active ? '#3a1d2d' : '#e6d3bf',
-                borderWidth: '3px',
-                borderStyle: 'solid',
-                borderTopColor: active ? '#fff9ec' : '#140b07',
-                borderLeftColor: active ? '#fff9ec' : '#140b07',
-                borderRightColor: active ? '#b89f7d' : '#140b07',
-                borderBottomColor: active ? '#b89f7d' : '#140b07',
-                boxShadow: active ? 'inset 0 -2px 0 #ccb593' : 'none',
-              }}
+              className={`relative rounded-lg px-3 py-2.5 text-left transition-all ${
+                active
+                  ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+              }`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] sm:text-xs font-bold uppercase leading-none whitespace-nowrap">
-                  {key}
-                </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold leading-none">{key}</span>
                 {hasPickHere && (
                   <span
                     aria-label="Contains selected slot"
-                    className="shrink-0"
-                    style={{
-                      width: 8,
-                      height: 8,
-                      display: 'inline-block',
-                      backgroundColor: '#ec4899',
-                      border: '1px solid #ffd166',
-                    }}
-                  />
+                    className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-rose-500 text-white shrink-0"
+                  >
+                    <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                  </span>
                 )}
               </div>
-              <p
-                className="text-[10px] font-bold mt-1 leading-none"
-                style={{ ...monoStyle, opacity: active ? 0.85 : 0.78 }}
-              >
-                {info.openCount > 0 ? `${info.openCount} / ${SHOWCASE_CONFIG.maxSlotsPerDay || 14} open` : 'Full'}
+              <p className="text-[11px] sm:text-xs text-slate-500 mt-1 tabular-nums leading-none">
+                {info.openCount > 0 ? `${info.openCount} of ${capPerDay} open` : 'Full'}
               </p>
             </button>
           )
         })}
       </div>
 
-      {/* Crisp Spaced Legend + Subtle Live Auto-Sync Dot */}
-      <div
-        className="flex flex-wrap items-center justify-between text-[10px] font-bold"
-        style={{ ...monoStyle, gap: '8px 14px', color: '#f3e3d3' }}
-      >
-        <div className="flex flex-wrap items-center" style={{ gap: '8px 14px' }}>
-          <span className="inline-flex items-center" style={{ gap: 6 }}>
-            <PixelIcon kind="open" /> Open
-          </span>
-          <span className="inline-flex items-center" style={{ gap: 6 }}>
-            <PixelIcon kind="selected" /> Selected
-          </span>
-          <span className="inline-flex items-center" style={{ gap: 6 }}>
-            <PixelIcon kind="booked" /> Booked
-          </span>
-        </div>
-        <span
-          className="inline-flex items-center uppercase"
-          aria-live="polite"
-          style={{ gap: 5, fontSize: 9, color: loading ? '#fde68a' : '#86efac' }}
-        >
-          <span
-            aria-hidden="true"
-            style={{
-              width: 7,
-              height: 7,
-              display: 'inline-block',
-              backgroundColor: loading ? '#facc15' : '#22c55e',
-            }}
-          />
-          {loading ? 'Updating' : 'Live'}
+      {/* Legend */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-500 px-0.5">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm bg-white border border-slate-300" aria-hidden="true" />
+          Available
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm bg-rose-600" aria-hidden="true" />
+          Selected
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm bg-slate-200 border border-slate-300" aria-hidden="true" />
+          Booked
         </span>
       </div>
 
       {warning && (
-        <p
-          className="p-2 text-[10px] font-bold leading-snug"
-          style={{
-            ...monoStyle,
-            backgroundColor: '#432c08',
-            border: '2px solid #facc15',
-            color: '#fef08a',
-          }}
+        <div
+          role="status"
+          className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800"
         >
           {warning}
-        </p>
+        </div>
       )}
 
-      {/* Recessed Minecraft Slot Grid (14 slots: 7:10–9:30 PM, 2 cols phone · 4 tablet · 5 desktop) */}
-      <div
-        className="p-2"
-        style={{
-          backgroundColor: '#231610',
-          border: '3px solid #120a07',
-          boxShadow: 'inset 0 3px 8px rgba(0,0,0,0.55)',
-        }}
-      >
-        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2">
-          {current.list.map((slot) => {
-            const isSelected = normSelectedDay === activeDay && selectedSlot === slot.label
-            const isBooked = slot.booked
+      {/* 14-Slot Clean Grid (2 cols mobile · 4 cols tablet/desktop) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {current.list.map((slot) => {
+          const isSelected = normSelectedDay === activeDay && selectedSlot === slot.label
+          const isBooked = slot.booked
 
-            const tileStyle = isBooked
-              ? {
-                  backgroundColor: '#2f2827',
-                  backgroundImage:
-                    'repeating-linear-gradient(-45deg, rgba(0,0,0,0.28) 0, rgba(0,0,0,0.28) 5px, transparent 5px, transparent 10px)',
-                  color: '#c7b8b6',
-                  borderWidth: '3px',
-                  borderStyle: 'solid',
-                  borderTopColor: '#4a403e',
-                  borderLeftColor: '#4a403e',
-                  borderRightColor: '#171211',
-                  borderBottomColor: '#171211',
-                  cursor: 'not-allowed',
-                }
-              : isSelected
-              ? {
-                  backgroundColor: '#4a2135',
-                  color: '#fff4f9',
-                  borderWidth: '3px',
-                  borderStyle: 'solid',
-                  borderTopColor: '#ffe082',
-                  borderLeftColor: '#ffe082',
-                  borderRightColor: '#b8860b',
-                  borderBottomColor: '#b8860b',
-                  boxShadow: '0 0 0 2px #ffd166',
-                }
-              : {
-                  backgroundColor: '#dcc8a8',
-                  color: '#2c1b14',
-                  borderWidth: '3px',
-                  borderStyle: 'solid',
-                  borderTopColor: '#f7ecd7',
-                  borderLeftColor: '#f7ecd7',
-                  borderRightColor: '#72563d',
-                  borderBottomColor: '#72563d',
-                  cursor: 'pointer',
-                }
+          return (
+            <button
+              key={`${activeDay}-${slot.label}`}
+              type="button"
+              disabled={isBooked}
+              aria-pressed={isSelected}
+              aria-label={`${activeDay} ${slot.label} ${slot.shortTime}${isBooked ? ' booked' : ''}`}
+              onClick={() => onSelect(activeDay, slot.label)}
+              className={`group rounded-xl border p-2.5 text-left transition-all flex flex-col justify-between min-h-[60px] ${
+                isBooked
+                  ? 'border-slate-200 bg-slate-100/90 text-slate-400 cursor-not-allowed'
+                  : isSelected
+                  ? 'border-rose-600 bg-rose-600 text-white shadow-sm ring-2 ring-rose-200'
+                  : 'border-slate-200 bg-white text-slate-900 hover:border-rose-300 hover:bg-rose-50/40 active:scale-[0.98]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span
+                  className={`text-xs font-semibold leading-none ${
+                    isBooked ? 'text-slate-400' : isSelected ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {slot.label}
+                </span>
+                {isBooked ? (
+                  <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                ) : isSelected ? (
+                  <Check className="w-3.5 h-3.5 text-white shrink-0" strokeWidth={2.75} aria-hidden="true" />
+                ) : (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
+                )}
+              </div>
 
-            const badgeStyle = isBooked
-              ? { backgroundColor: '#181111', color: '#fca5a5' }
-              : isSelected
-              ? { backgroundColor: '#ffd166', color: '#2b1603' }
-              : { backgroundColor: 'rgba(63,44,31,0.12)', color: '#3f2c1f' }
-
-            return (
-              <button
-                key={`${activeDay}-${slot.label}`}
-                type="button"
-                disabled={isBooked}
-                aria-pressed={isSelected}
-                aria-label={`${activeDay} ${slot.label} ${slot.shortTime}${isBooked ? ' booked' : ''}`}
-                onClick={() => onSelect(activeDay, slot.label)}
-                className="px-2 py-2 text-left flex flex-col justify-between"
-                style={{ minHeight: 58, ...tileStyle }}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <PixelIcon kind={isBooked ? 'booked' : isSelected ? 'selected' : 'open'} />
-                  <span
-                    className="px-1 py-0.5 uppercase font-bold leading-none"
-                    style={{ ...monoStyle, fontSize: 8, ...badgeStyle }}
-                  >
-                    {isBooked ? 'Booked' : isSelected ? 'Picked' : 'Open'}
-                  </span>
-                </div>
-
-                <div className="mt-1.5">
-                  <p className="font-bold leading-none uppercase" style={{ fontSize: 10 }}>
-                    {slot.label}
-                  </p>
-                  <p
-                    className="font-bold leading-tight mt-1 whitespace-nowrap"
-                    style={{
-                      ...monoStyle,
-                      fontSize: 10,
-                      textDecoration: isBooked ? 'line-through' : 'none',
-                      textDecorationColor: '#f87171',
-                    }}
-                  >
-                    {slot.shortTime}
-                  </p>
-                </div>
-              </button>
-            )
-          })}
-        </div>
+              <div className="mt-2 flex items-center gap-1">
+                <Clock
+                  className={`w-3 h-3 shrink-0 ${
+                    isBooked ? 'text-slate-300' : isSelected ? 'text-rose-100' : 'text-slate-400'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span
+                  className={`text-[11px] font-medium tabular-nums whitespace-nowrap leading-none ${
+                    isBooked
+                      ? 'text-slate-400 line-through'
+                      : isSelected
+                      ? 'text-rose-50'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  {slot.shortTime}
+                </span>
+              </div>
+            </button>
+          )
+        })}
       </div>
 
-      {/* Minimal Selected Slot Pill */}
+      {/* Selected Slot Pill */}
       <div
-        className="px-3 py-2 text-xs font-bold"
-        style={{
-          ...monoStyle,
-          backgroundColor: selectedSlot ? '#153522' : '#261812',
-          border: selectedSlot ? '2px solid #45c97a' : '2px solid #73503b',
-          color: selectedSlot ? '#d1fae5' : '#f3dfcb',
-        }}
+        className={`rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm flex items-center justify-between gap-2 ${
+          selectedSlot
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            : 'bg-white border-dashed border-slate-300 text-slate-500'
+        }`}
       >
-        {selectedSlot ? `${normSelectedDay} · ${selectedSlot} · ${selectedTime}` : 'Select a slot above'}
+        {selectedSlot ? (
+          <>
+            <span className="font-semibold tabular-nums">
+              {normSelectedDay} · {selectedSlot} · {selectedTime} IST
+            </span>
+            <span className="text-[11px] font-medium text-emerald-700 shrink-0">Selected</span>
+          </>
+        ) : (
+          <span>Select an available slot above to continue.</span>
+        )}
       </div>
     </section>
   )
