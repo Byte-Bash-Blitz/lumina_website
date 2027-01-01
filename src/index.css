@@ -616,35 +616,3 @@
 
   /* Remove settled petals - not needed anymore */
 }
-
-/* Clean modern UI scope strictly for the 3-page showcase registration modal */
-.reg-modern,
-.reg-modern h1,
-.reg-modern h2,
-.reg-modern h3,
-.reg-modern h4,
-.reg-modern h5,
-.reg-modern h6,
-.reg-modern p,
-.reg-modern span,
-.reg-modern a,
-.reg-modern button,
-.reg-modern input,
-.reg-modern textarea,
-.reg-modern label,
-.reg-modern div {
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  image-rendering: auto;
-}
-
-.reg-modern h1,
-.reg-modern h2,
-.reg-modern h3,
-.reg-modern h4,
-.reg-modern h5,
-.reg-modern h6 {
-  text-transform: none;
-  letter-spacing: -0.015em;
-}

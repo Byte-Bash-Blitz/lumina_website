@@ -1,13 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  AlertCircle,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  Ticket,
-  X,
-} from 'lucide-react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   CLAN_LIST,
   SHOWCASE_CONFIG,
@@ -35,20 +26,10 @@ const DEFAULT_FORM = {
   preferred_slot: '',
 }
 
-const STEPS = [
-  { num: 1, label: 'Your Info' },
-  { num: 2, label: 'Project' },
-  { num: 3, label: 'Time Slot' },
-]
-
-const inputClassName =
-  'w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-rose-500 focus:outline-none focus:ring-4 focus:ring-rose-100'
-
 const RegistrationBook = ({
   registrationOpen,
   isDemo,
   initialBookedSlots,
-  totalRegistered,
   freshSessionKey = 0,
   onClose,
   onOpenLookup,
@@ -76,18 +57,14 @@ const RegistrationBook = ({
 
   useEffect(() => {
     mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
+    return () => { mountedRef.current = false }
   }, [])
 
   useEffect(() => {
     if (initialBookedSlots) {
       setBookedSlots((prev) => ({
-        [SHOWCASE_CONFIG.day1Label]:
-          initialBookedSlots[SHOWCASE_CONFIG.day1Label] || prev[SHOWCASE_CONFIG.day1Label] || [],
-        [SHOWCASE_CONFIG.day2Label]:
-          initialBookedSlots[SHOWCASE_CONFIG.day2Label] || prev[SHOWCASE_CONFIG.day2Label] || [],
+        [SHOWCASE_CONFIG.day1Label]: initialBookedSlots[SHOWCASE_CONFIG.day1Label] || prev[SHOWCASE_CONFIG.day1Label] || [],
+        [SHOWCASE_CONFIG.day2Label]: initialBookedSlots[SHOWCASE_CONFIG.day2Label] || prev[SHOWCASE_CONFIG.day2Label] || [],
       }))
     }
   }, [initialBookedSlots])
@@ -105,7 +82,7 @@ const RegistrationBook = ({
       }
       setBookedSlots(nextBooked)
       let nextWarn = res.warning || ''
-      // Auto-clear selected slot if someone else grabbed it during live auto-sync
+      // Auto-clear selected slot if someone else grabbed it during live auto-sync!
       const sel = selectionRef.current
       if (sel.day && sel.slot) {
         const normDay = normalizeDayLabel(sel.day)
@@ -115,14 +92,14 @@ const RegistrationBook = ({
           ? `Slot ${String(parseInt(slotNumMatch[0], 10)).padStart(2, '0')}`
           : sel.slot
         if (taken.includes(normSlot)) {
-          nextWarn = `${normDay} · ${normSlot} was just booked — please pick another open slot.`
+          nextWarn = `${normDay} · ${normSlot} was just booked — pick another open slot.`
           setForm((prev) => ({ ...prev, preferred_slot: '' }))
         }
       }
       setSlotsWarning(nextWarn)
     } catch {
       if (mountedRef.current && !silent) {
-        setSlotsWarning('Live sync will retry automatically in a moment.')
+        setSlotsWarning('Auto-sync retrying shortly...')
       }
     } finally {
       syncInFlightRef.current = false
@@ -138,7 +115,7 @@ const RegistrationBook = ({
     }
   }, [freshSessionKey])
 
-  // Auto-sync live slots on open, on Page 3 entry, every 6s on Page 3, and on tab focus/online
+  // Auto-sync live slots on open, on Page 3 entry, every 6s while on Page 3, and on tab focus/online!
   useEffect(() => {
     refreshSlots({ silent: false })
   }, [refreshSlots])
@@ -165,43 +142,20 @@ const RegistrationBook = ({
     saveDraft(form)
   }, [form])
 
-  const liveCounts = useMemo(() => {
-    const cap = SHOWCASE_CONFIG.maxSlotsPerDay || 14
-    const countValid = (list) =>
-      new Set(
-        (list || [])
-          .map((lbl) => {
-            const m = String(lbl ?? '').match(/\d+/)
-            return m ? parseInt(m[0], 10) : 0
-          })
-          .filter((n) => n >= 1 && n <= cap)
-      ).size
-    const d1 = countValid(bookedSlots?.[SHOWCASE_CONFIG.day1Label])
-    const d2 = countValid(bookedSlots?.[SHOWCASE_CONFIG.day2Label])
-    return {
-      booked: d1 + d2,
-      cap: cap * 2,
-      open: cap * 2 - (d1 + d2),
-    }
-  }, [bookedSlots])
-
-  const displayRegisteredCount =
-    typeof totalRegistered === 'number' ? Math.max(totalRegistered, liveCounts.booked) : liveCounts.booked
-
   const update = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }))
     if (error) setError('')
   }
 
   const validatePage1 = () => {
-    if (!form.name.trim()) return 'Please enter your name.'
-    if (!form.clan) return 'Please select your clan.'
+    if (!form.name.trim()) return 'Enter your name.'
+    if (!form.clan) return 'Select your clan.'
     return ''
   }
 
   const validatePage2 = () => {
-    if (!form.project_title.trim()) return 'Please enter your project name.'
-    if (!form.tech_stack.trim()) return 'Please enter your project tech stack.'
+    if (!form.project_title.trim()) return 'Enter your project name.'
+    if (!form.tech_stack.trim()) return 'Enter your project tech stack.'
     if (form.project_link.trim()) {
       try {
         const u = new URL(form.project_link.trim())
@@ -223,30 +177,6 @@ const RegistrationBook = ({
     setPage((p) => Math.min(3, p + 1))
   }
 
-  const handleStepClick = (target) => {
-    if (target === page) return
-    if (target < page) {
-      setError('')
-      setPage(target)
-      return
-    }
-    if (target === 2) {
-      const err1 = validatePage1()
-      if (err1) { setError(err1); return }
-      setError('')
-      setPage(2)
-      return
-    }
-    if (target === 3) {
-      const err1 = validatePage1()
-      if (err1) { setPage(1); setError(err1); return }
-      const err2 = validatePage2()
-      if (err2) { setPage(2); setError(err2); return }
-      setError('')
-      setPage(3)
-    }
-  }
-
   const handleSubmit = async () => {
     const err1 = validatePage1()
     if (err1) { setPage(1); setError(err1); return }
@@ -257,7 +187,7 @@ const RegistrationBook = ({
       return
     }
     if (!form.preferred_day || !form.preferred_slot) {
-      setError(`Please select an open slot on ${SHOWCASE_CONFIG.day1Label} or ${SHOWCASE_CONFIG.day2Label}.`)
+      setError(`Select an open slot on ${SHOWCASE_CONFIG.day1Label} or ${SHOWCASE_CONFIG.day2Label}.`)
       return
     }
     const slotMatch = String(form.preferred_slot).match(/\d+/)
@@ -287,164 +217,102 @@ const RegistrationBook = ({
     }
   }
 
+  const monoStyle = { fontFamily: '"Courier New", ui-monospace, monospace' }
   const normalizedSelectedDay = form.preferred_day ? normalizeDayLabel(form.preferred_day) : ''
 
   return (
-    <div className="reg-modern fixed inset-0 z-40 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-slate-950/65 sm:backdrop-blur-md">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Project Showcase Registration"
-        className="relative w-full max-w-2xl max-h-[94dvh] sm:max-h-[90dvh] flex flex-col bg-white text-slate-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden"
-      >
-        {/* Clean Modern Header */}
-        <header className="flex items-start justify-between gap-3 px-5 sm:px-7 pt-5 pb-4 border-b border-slate-100 bg-white">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight">
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-5 bg-[#120b1a]/75 sm:backdrop-blur-[3px]">
+      <div className="relative w-full max-w-3xl max-h-[92dvh] flex flex-col bg-[#f5ead4] text-[#2c1f1a] border-[5px] border-[#5d3a24] border-t-[#fff7e8] border-l-[#fff7e8] shadow-[10px_10px_0_rgba(0,0,0,0.65)] overflow-hidden">
+        {/* Book Header */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 sm:px-6 py-2.5 sm:py-3 bg-[#4a2b36] border-b-4 border-[#2b171f] text-white">
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 bg-[#f7b2cd] inline-block shrink-0" aria-hidden="true" />
+            <div>
+              <p className="text-[9px] sm:text-[10px] uppercase tracking-[0.16em] text-[#ffdce8]">
                 Project Showcase
-              </h1>
-              <span
-                className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums"
-                title="Live registration count"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-                {displayRegisteredCount} / {liveCounts.cap} registered
-              </span>
+              </p>
+              <p className="text-[10px] text-white/75" style={monoStyle}>
+                {isDemo ? 'Preview · Draft saved' : 'Draft saved'}
+              </p>
             </div>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              {SHOWCASE_CONFIG.dateDisplay} · {SHOWCASE_CONFIG.timeDisplay}
-              {isDemo ? ' · Preview mode' : ''}
-            </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={onOpenLookup}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-700 transition-colors whitespace-nowrap"
+              className="px-2.5 py-1.5 bg-[#2d1a24] hover:bg-[#3f2432] border border-[#f59ab9]/60 text-[8px] uppercase text-[#ffd8e7] whitespace-nowrap"
             >
-              <Ticket className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-              <span>My Pass</span>
+              My Pass
             </button>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close registration"
-              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-900 transition-colors"
+              className="px-2.5 py-1.5 bg-[#26161d] hover:bg-[#3b222d] border border-white/30 text-[8px] uppercase text-white"
+              aria-label="Close registration book"
             >
-              <X className="w-4 h-4" aria-hidden="true" />
+              X
             </button>
           </div>
-        </header>
+        </div>
 
-        {/* Clean 3-Step Progress Stepper */}
-        <nav
-          aria-label="Registration steps"
-          className="px-5 sm:px-7 py-3 bg-slate-50/80 border-b border-slate-100"
-        >
-          <ol className="flex items-center justify-between gap-2">
-            {STEPS.map((step, idx) => {
-              const active = page === step.num
-              const completed = page > step.num
-              return (
-                <React.Fragment key={step.num}>
-                  <li className="shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleStepClick(step.num)}
-                      className="flex items-center gap-2 py-0.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-                    >
-                      <span
-                        className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold transition-colors ${
-                          completed
-                            ? 'bg-emerald-600 text-white'
-                            : active
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-white border border-slate-300 text-slate-500'
-                        }`}
-                      >
-                        {completed ? <Check className="w-3.5 h-3.5" strokeWidth={2.75} /> : step.num}
-                      </span>
-                      <span
-                        className={`text-xs sm:text-sm font-medium transition-colors ${
-                          active
-                            ? 'text-slate-900 font-semibold'
-                            : completed
-                            ? 'text-emerald-700'
-                            : 'text-slate-500'
-                        }`}
-                      >
-                        {step.label}
-                      </span>
-                    </button>
-                  </li>
-                  {idx < STEPS.length - 1 && (
-                    <li aria-hidden="true" className="flex-1 h-px bg-slate-200 mx-1">
-                      <div
-                        className={`h-full transition-all duration-300 ${
-                          page > step.num ? 'bg-emerald-500 w-full' : 'w-0'
-                        }`}
-                      />
-                    </li>
-                  )}
-                </React.Fragment>
-              )
-            })}
-          </ol>
-        </nav>
+        {/* Page Tabs */}
+        <div className="grid grid-cols-3 bg-[#e5d2b3] border-b-2 border-[#b59469]">
+          {[
+            { num: 1, short: 'You', label: '1 · Player' },
+            { num: 2, short: 'Project', label: '2 · Project' },
+            { num: 3, short: 'Slot', label: '3 · Slot' },
+          ].map((tab) => {
+            const active = page === tab.num
+            return (
+              <button
+                key={tab.num}
+                type="button"
+                onClick={() => {
+                  if (tab.num < page) setPage(tab.num)
+                  else if (tab.num === page + 1) handleNext()
+                }}
+                className={`py-2.5 px-2 text-[8px] sm:text-[9px] uppercase border-r last:border-r-0 border-[#b59469] ${
+                  active
+                    ? 'bg-[#f5ead4] text-[#5d263f] font-bold border-b-2 border-b-[#f5ead4]'
+                    : 'text-[#6c5236] hover:bg-[#ecdcbf]'
+                }`}
+              >
+                <span className="sm:hidden">{tab.num}. {tab.short}</span>
+                <span className="hidden sm:inline">{tab.label}</span>
+              </button>
+            )
+          })}
+        </div>
 
-        {/* Scrollable Form Body */}
-        <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 sm:py-6 space-y-5">
+        {/* Scrollable Book Page Body */}
+        <div className="flex-1 overflow-y-auto px-3.5 sm:px-7 py-4 sm:py-5 space-y-4">
           {!registrationOpen && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-800">
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
-              <p>
-                Registrations are currently closed. You can still view an existing pass via{' '}
-                <button
-                  type="button"
-                  onClick={onOpenLookup}
-                  className="font-semibold underline underline-offset-2"
-                >
-                  My Pass
-                </button>
-                .
-              </p>
+            <div className="p-3 bg-[#fde8e8] border-2 border-[#b91c1c] text-[#7f1d1d] text-xs font-bold" style={monoStyle}>
+              Registrations are currently closed. You can still retrieve an existing pass via &ldquo;My Pass&rdquo;.
             </div>
           )}
 
-          {/* PAGE 1: Player Info */}
           {page === 1 && (
             <div className="space-y-5">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                  Tell us about yourself
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                  Enter your name and choose the clan you represent.
-                </p>
-              </div>
+              <h2 className="text-sm sm:text-base text-[#4a2135] uppercase">Player Info</h2>
 
               <label className="block">
-                <span className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Name <span className="text-rose-500">*</span>
-                </span>
+                <span className="block text-[8px] uppercase text-[#5c3d2a] mb-1.5">Name *</span>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => update('name', e.target.value)}
-                  placeholder="Enter your full name"
+                  placeholder="Enter your name"
                   autoComplete="name"
-                  autoFocus
-                  className={inputClassName}
+                  style={monoStyle}
+                  className="w-full px-3 py-3 bg-[#fffaf0] border-2 border-[#9e7d58] text-[#231814] text-base sm:text-sm font-bold focus:outline-none focus:border-[#9e3c68]"
                 />
               </label>
 
               <div>
-                <span className="block text-sm font-medium text-slate-700 mb-2">
-                  Clan Name <span className="text-rose-500">*</span>
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <span className="block text-[8px] uppercase text-[#5c3d2a] mb-2">Clan Name *</span>
+                <div className="grid grid-cols-2 gap-2.5">
                   {CLAN_LIST.map((clanName) => {
                     const theme = getClanTheme(clanName)
                     const active = form.clan === clanName
@@ -453,30 +321,25 @@ const RegistrationBook = ({
                         key={clanName}
                         type="button"
                         onClick={() => update('clan', clanName)}
-                        className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-all ${
+                        className="p-3.5 border-3 text-center"
+                        style={
                           active
-                            ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
-                            : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50'
-                        }`}
+                            ? {
+                                backgroundColor: theme.bgTop,
+                                borderColor: theme.border,
+                                color: '#fff',
+                                boxShadow: '3px 3px 0 #26141a',
+                              }
+                            : {
+                                backgroundColor: '#fffaf0',
+                                borderColor: '#9e7d58',
+                                color: '#2c1f1a',
+                              }
+                        }
                       >
-                        <span className="flex items-center gap-3 min-w-0">
-                          <span
-                            className="w-3 h-3 rounded-full shrink-0 ring-2 ring-white/80"
-                            style={{ backgroundColor: theme.primary }}
-                            aria-hidden="true"
-                          />
-                          <span className="text-sm font-semibold truncate">{clanName}</span>
-                        </span>
-                        <span
-                          className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
-                            active
-                              ? 'bg-emerald-500 text-white'
-                              : 'border border-slate-300 bg-slate-50'
-                          }`}
-                          aria-hidden="true"
-                        >
-                          {active && <Check className="w-3 h-3" strokeWidth={3} />}
-                        </span>
+                        <p className="text-[9px] sm:text-[10px] uppercase font-bold truncate">
+                          {clanName === 'Shadastria Adepti' ? 'Shadastria' : clanName}
+                        </p>
                       </button>
                     )
                   })}
@@ -485,89 +348,63 @@ const RegistrationBook = ({
             </div>
           )}
 
-          {/* PAGE 2: Project Details */}
           {page === 2 && (
             <div className="space-y-4">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                  Project details
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                  Share what you&apos;ll be showcasing during your 10-minute slot.
-                </p>
-              </div>
+              <h2 className="text-sm sm:text-base text-[#4a2135] uppercase">Project Details</h2>
 
               <label className="block">
-                <span className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Project Name <span className="text-rose-500">*</span>
-                </span>
+                <span className="block text-[8px] uppercase text-[#5c3d2a] mb-1.5">Project Name *</span>
                 <input
                   type="text"
                   value={form.project_title}
                   onChange={(e) => update('project_title', e.target.value)}
                   placeholder="e.g. Campus Study Sync"
-                  className={inputClassName}
+                  style={monoStyle}
+                  className="w-full px-3 py-2.5 bg-[#fffaf0] border-2 border-[#9e7d58] text-[#231814] text-base sm:text-sm font-bold focus:outline-none focus:border-[#9e3c68]"
                 />
               </label>
 
               <label className="block">
-                <span className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Tech Stack <span className="text-rose-500">*</span>
-                </span>
+                <span className="block text-[8px] uppercase text-[#5c3d2a] mb-1.5">Project Tech Stack *</span>
                 <input
                   type="text"
                   value={form.tech_stack}
                   onChange={(e) => update('tech_stack', e.target.value)}
-                  placeholder="e.g. React, Python, Vite, Tailwind"
-                  className={inputClassName}
+                  placeholder="e.g. React, Python, Vite"
+                  style={monoStyle}
+                  className="w-full px-3 py-2.5 bg-[#fffaf0] border-2 border-[#9e7d58] text-[#231814] text-base sm:text-sm font-bold focus:outline-none focus:border-[#9e3c68]"
                 />
               </label>
 
               <label className="block">
-                <span className="flex items-center gap-2 text-sm font-medium text-slate-700 mb-1.5">
-                  <span>Project Link</span>
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-normal text-slate-500">
-                    Optional
-                  </span>
-                </span>
+                <span className="block text-[8px] uppercase text-[#5c3d2a] mb-1.5">Project Link (Optional)</span>
                 <input
                   type="url"
                   value={form.project_link}
                   onChange={(e) => update('project_link', e.target.value)}
                   placeholder="https://github.com/..."
-                  className={inputClassName}
+                  style={monoStyle}
+                  className="w-full px-3 py-2.5 bg-[#fffaf0] border-2 border-[#9e7d58] text-[#231814] text-base sm:text-sm font-bold focus:outline-none focus:border-[#9e3c68]"
                 />
               </label>
 
               <label className="block">
-                <span className="flex items-center gap-2 text-sm font-medium text-slate-700 mb-1.5">
-                  <span>Description</span>
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-normal text-slate-500">
-                    Optional
-                  </span>
-                </span>
+                <span className="block text-[8px] uppercase text-[#5c3d2a] mb-1.5">Description (Optional)</span>
                 <textarea
                   rows={3}
                   value={form.description}
                   onChange={(e) => update('description', e.target.value)}
-                  placeholder="Short summary of what your project does..."
-                  className={`${inputClassName} resize-none`}
+                  placeholder="Short summary of your project..."
+                  style={monoStyle}
+                  className="w-full px-3 py-2 bg-[#fffaf0] border-2 border-[#9e7d58] text-[#231814] text-base sm:text-sm font-bold focus:outline-none focus:border-[#9e3c68]"
                 />
               </label>
             </div>
           )}
 
-          {/* PAGE 3: Slot Selection & Summary */}
           {page === 3 && (
-            <div className="space-y-5">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                  Pick your time slot
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                  14 slots per day · 10 minutes each · Slots update automatically in real time.
-                </p>
-              </div>
+            <div className="space-y-4">
+              <h2 className="text-sm sm:text-base text-[#4a2135] uppercase">Select Slot &amp; Confirm</h2>
 
               <SlotChestPicker
                 bookedSlots={bookedSlots}
@@ -581,57 +418,31 @@ const RegistrationBook = ({
                 }}
               />
 
-              {/* Clean Review Summary Card */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-900">Registration Summary</h3>
-                  <button
-                    type="button"
-                    onClick={() => setPage(1)}
-                    className="text-xs font-medium text-rose-600 hover:text-rose-700"
-                  >
-                    Edit details
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-                  <div className="border-b border-slate-100 pb-2">
-                    <p className="text-[11px] font-medium text-slate-400">Selected Slot</p>
-                    <p className="font-semibold text-slate-900 mt-0.5 tabular-nums">
-                      {normalizedSelectedDay && form.preferred_slot
-                        ? `${normalizedSelectedDay} · ${form.preferred_slot} (${computeSlotTimeWindow(parseSlotNumber(form.preferred_slot)).timeWindow})`
-                        : 'Not selected yet'}
-                    </p>
+              <div className="bg-[#fffaf0] border-3 border-[#8f6a45] p-3.5 sm:p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs" style={monoStyle}>
+                {[
+                  [
+                    'Slot',
+                    normalizedSelectedDay && form.preferred_slot
+                      ? `${normalizedSelectedDay} · ${form.preferred_slot} (${computeSlotTimeWindow(parseSlotNumber(form.preferred_slot)).timeWindow})`
+                      : 'Not selected',
+                  ],
+                  ['Name', form.name],
+                  ['Clan', form.clan],
+                  ['Project', form.project_title],
+                  ['Tech Stack', form.tech_stack],
+                  ...(form.project_link.trim() ? [['Link', form.project_link.trim()]] : []),
+                ].map(([label, val]) => (
+                  <div key={label} className="border-b border-[#e5d2b3] pb-1.5">
+                    <p className="text-[10px] uppercase text-[#8a6a4b] font-bold">{label}</p>
+                    <p className="text-sm font-bold text-[#231814] break-words">{val}</p>
                   </div>
-                  <div className="border-b border-slate-100 pb-2">
-                    <p className="text-[11px] font-medium text-slate-400">Name</p>
-                    <p className="font-semibold text-slate-900 mt-0.5 break-words">{form.name}</p>
+                ))}
+                {form.description.trim() && (
+                  <div className="sm:col-span-2">
+                    <p className="text-[10px] uppercase text-[#8a6a4b] font-bold">Description</p>
+                    <p className="text-xs font-bold text-[#2c1f1a] leading-relaxed mt-0.5">{form.description.trim()}</p>
                   </div>
-                  <div className="border-b border-slate-100 pb-2">
-                    <p className="text-[11px] font-medium text-slate-400">Clan</p>
-                    <p className="font-semibold text-slate-900 mt-0.5 break-words">{form.clan}</p>
-                  </div>
-                  <div className="border-b border-slate-100 pb-2">
-                    <p className="text-[11px] font-medium text-slate-400">Project</p>
-                    <p className="font-semibold text-slate-900 mt-0.5 break-words">{form.project_title}</p>
-                  </div>
-                  <div className="border-b border-slate-100 pb-2 sm:col-span-2">
-                    <p className="text-[11px] font-medium text-slate-400">Tech Stack</p>
-                    <p className="font-medium text-slate-800 mt-0.5 break-words">{form.tech_stack}</p>
-                  </div>
-                  {form.project_link.trim() && (
-                    <div className="border-b border-slate-100 pb-2 sm:col-span-2">
-                      <p className="text-[11px] font-medium text-slate-400">Project Link</p>
-                      <p className="font-medium text-rose-600 mt-0.5 break-all">{form.project_link.trim()}</p>
-                    </div>
-                  )}
-                  {form.description.trim() && (
-                    <div className="sm:col-span-2">
-                      <p className="text-[11px] font-medium text-slate-400">Description</p>
-                      <p className="text-slate-700 mt-0.5 leading-relaxed">{form.description.trim()}</p>
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
             </div>
           )}
@@ -639,31 +450,27 @@ const RegistrationBook = ({
           {error && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-xs sm:text-sm font-medium text-red-700"
+              className="p-3 bg-[#fee2e2] border-2 border-[#b91c1c] text-[#7f1d1d] text-xs font-bold"
+              style={monoStyle}
             >
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{error}</span>
+              {error}
             </div>
           )}
         </div>
 
-        {/* Sticky Footer Navigation */}
-        <footer className="px-5 sm:px-7 py-4 bg-white border-t border-slate-100 flex items-center justify-between gap-3">
+        {/* Footer Page Navigation */}
+        <div className="px-4 sm:px-7 py-3.5 bg-[#e5d2b3] border-t-3 border-[#9e7d58] flex items-center justify-between gap-3">
           {page > 1 ? (
             <button
               type="button"
-              onClick={() => {
-                setError('')
-                setPage((p) => p - 1)
-              }}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors"
+              onClick={() => { setError(''); setPage((p) => p - 1) }}
+              className="px-4 py-2.5 bg-[#fffaf0] hover:bg-white text-[#3c2a1e] border-3 border-[#7a5838] text-[9px] uppercase shadow-[3px_3px_0_rgba(0,0,0,0.35)]"
             >
-              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-              <span>Back</span>
+              &lt; Back
             </button>
           ) : (
-            <span className="text-xs font-medium text-slate-400 tabular-nums">
-              Step {page} of 3 · Draft saved
+            <span className="text-[10px] font-bold text-[#6e5544]" style={monoStyle}>
+              Page {page} of 3
             </span>
           )}
 
@@ -671,29 +478,21 @@ const RegistrationBook = ({
             <button
               type="button"
               onClick={handleNext}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors"
+              className="px-5 py-2.5 bg-[#4a2135] hover:bg-[#612c46] text-[#ffe5ee] border-3 border-[#260e1a] text-[9px] uppercase shadow-[3px_3px_0_rgba(0,0,0,0.45)]"
             >
-              <span>Continue</span>
-              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              Next Page &gt;
             </button>
           ) : (
             <button
               type="button"
               disabled={submitting || !registrationOpen}
               onClick={handleSubmit}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-55 disabled:cursor-not-allowed px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors"
+              className="px-5 py-3 bg-[#f5b6cc] hover:bg-[#ffc8dc] disabled:opacity-55 text-[#2c0e1d] border-4 border-[#6e2a46] border-t-[#fff0f6] border-l-[#fff0f6] text-[9px] sm:text-[10px] uppercase shadow-[4px_4px_0_rgba(0,0,0,0.55)]"
             >
-              {submitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  <span>Submitting…</span>
-                </>
-              ) : (
-                <span>Confirm &amp; Get Pass</span>
-              )}
+              {submitting ? 'Crafting...' : 'Craft My Showcase Pass'}
             </button>
           )}
-        </footer>
+        </div>
       </div>
     </div>
   )
