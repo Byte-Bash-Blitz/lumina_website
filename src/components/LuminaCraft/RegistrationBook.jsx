@@ -50,6 +50,7 @@ const RegistrationBook = ({
   initialBookedSlots,
   totalRegistered,
   freshSessionKey = 0,
+  onLiveSync,
   onClose,
   onOpenLookup,
   onSuccess,
@@ -64,11 +65,24 @@ const RegistrationBook = ({
     [SHOWCASE_CONFIG.day1Label]: initialBookedSlots?.[SHOWCASE_CONFIG.day1Label] || [],
     [SHOWCASE_CONFIG.day2Label]: initialBookedSlots?.[SHOWCASE_CONFIG.day2Label] || [],
   }))
+  const [liveRegistrationOpen, setLiveRegistrationOpen] = useState(Boolean(registrationOpen))
+  const [hasSyncedSlots, setHasSyncedSlots] = useState(false)
   const [slotsLoading, setSlotsLoading] = useState(false)
-  const [slotsWarning, setSlotsWarning] = useState('')
+  const [syncWarning, setSyncWarning] = useState('')
+  const [slotTakenNotice, setSlotTakenNotice] = useState('')
   const syncInFlightRef = useRef(false)
+  const pendingRefreshRef = useRef(false)
   const mountedRef = useRef(true)
   const selectionRef = useRef({ day: form.preferred_day, slot: form.preferred_slot })
+  const onLiveSyncRef = useRef(onLiveSync)
+
+  useEffect(() => {
+    onLiveSyncRef.current = onLiveSync
+  }, [onLiveSync])
+
+  useEffect(() => {
+    setLiveRegistrationOpen(Boolean(registrationOpen))
+  }, [registrationOpen])
 
   useEffect(() => {
     selectionRef.current = { day: form.preferred_day, slot: form.preferred_slot }
@@ -92,8 +106,11 @@ const RegistrationBook = ({
     }
   }, [initialBookedSlots])
 
-  const refreshSlots = useCallback(async ({ silent = false } = {}) => {
-    if (syncInFlightRef.current) return
+  const refreshSlots = useCallback(async ({ silent = false, forceQueue = false } = {}) => {
+    if (syncInFlightRef.current) {
+      if (forceQueue) pendingRefreshRef.current = true
+      return
+    }
     syncInFlightRef.current = true
     if (!silent && mountedRef.current) setSlotsLoading(true)
     try {
@@ -103,8 +120,18 @@ const RegistrationBook = ({
         [SHOWCASE_CONFIG.day1Label]: [],
         [SHOWCASE_CONFIG.day2Label]: [],
       }
+      const nextOpen =
+        typeof res.registrationOpen === 'boolean' ? res.registrationOpen : undefined
       setBookedSlots(nextBooked)
-      let nextWarn = res.warning || ''
+      setHasSyncedSlots(true)
+      if (typeof nextOpen === 'boolean') {
+        setLiveRegistrationOpen(nextOpen)
+      }
+      onLiveSyncRef.current?.({
+        bookedSlots: nextBooked,
+        ...(typeof nextOpen === 'boolean' ? { registrationOpen: nextOpen } : {}),
+      })
+      setSyncWarning(res.warning || '')
       // Auto-clear selected slot if someone else grabbed it during live auto-sync
       const sel = selectionRef.current
       if (sel.day && sel.slot) {
@@ -115,18 +142,23 @@ const RegistrationBook = ({
           ? `Slot ${String(parseInt(slotNumMatch[0], 10)).padStart(2, '0')}`
           : sel.slot
         if (taken.includes(normSlot)) {
-          nextWarn = `${normDay} · ${normSlot} was just booked — please pick another open slot.`
+          setSlotTakenNotice(
+            `${normDay} · ${normSlot} was just booked — please pick another open slot.`
+          )
           setForm((prev) => ({ ...prev, preferred_slot: '' }))
         }
       }
-      setSlotsWarning(nextWarn)
     } catch {
       if (mountedRef.current && !silent) {
-        setSlotsWarning('Live sync will retry automatically in a moment.')
+        setSyncWarning('Live sync will retry automatically in a moment.')
       }
     } finally {
       syncInFlightRef.current = false
       if (mountedRef.current) setSlotsLoading(false)
+      if (pendingRefreshRef.current && mountedRef.current) {
+        pendingRefreshRef.current = false
+        refreshSlots({ silent: false })
+      }
     }
   }, [])
 
@@ -135,6 +167,7 @@ const RegistrationBook = ({
       setPage(1)
       setForm({ ...DEFAULT_FORM })
       setError('')
+      setSlotTakenNotice('')
     }
   }, [freshSessionKey])
 
@@ -185,8 +218,11 @@ const RegistrationBook = ({
     }
   }, [bookedSlots])
 
-  const displayRegisteredCount =
-    typeof totalRegistered === 'number' ? Math.max(totalRegistered, liveCounts.booked) : liveCounts.booked
+  const displayRegisteredCount = hasSyncedSlots
+    ? liveCounts.booked
+    : typeof totalRegistered === 'number'
+    ? Math.max(totalRegistered, liveCounts.booked)
+    : liveCounts.booked
 
   const update = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }))
@@ -252,7 +288,7 @@ const RegistrationBook = ({
     if (err1) { setPage(1); setError(err1); return }
     const err2 = validatePage2()
     if (err2) { setPage(2); setError(err2); return }
-    if (!registrationOpen) {
+    if (!liveRegistrationOpen) {
       setError('Registrations are currently closed.')
       return
     }
@@ -277,9 +313,9 @@ const RegistrationBook = ({
       })
       onSuccess?.(pass)
     } catch (submitErr) {
-      if (submitErr?.code === 'SLOT_TAKEN') {
+      if (submitErr?.code === 'SLOT_TAKEN' || submitErr?.code === 'FULL') {
         setForm((prev) => ({ ...prev, preferred_slot: '' }))
-        refreshSlots()
+        refreshSlots({ silent: false, forceQueue: true })
       }
       setError(submitErr?.message || 'Unable to complete registration. Please try again.')
     } finally {
@@ -395,8 +431,16 @@ const RegistrationBook = ({
         </nav>
 
         {/* Scrollable Form Body */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (page < 3) handleNext()
+            else handleSubmit()
+          }}
+          className="flex-1 flex flex-col min-h-0"
+        >
         <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 sm:py-6 space-y-5">
-          {!registrationOpen && (
+          {!liveRegistrationOpen && (
             <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-800">
               <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
               <p>
@@ -574,9 +618,10 @@ const RegistrationBook = ({
                 selectedDay={normalizedSelectedDay}
                 selectedSlot={form.preferred_slot}
                 loading={slotsLoading}
-                warning={slotsWarning}
+                warning={slotTakenNotice || syncWarning}
                 onSelect={(day, slot) => {
                   setForm((prev) => ({ ...prev, preferred_day: day, preferred_slot: slot }))
+                  setSlotTakenNotice('')
                   if (error) setError('')
                 }}
               />
@@ -669,8 +714,7 @@ const RegistrationBook = ({
 
           {page < 3 ? (
             <button
-              type="button"
-              onClick={handleNext}
+              type="submit"
               className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors"
             >
               <span>Continue</span>
@@ -678,9 +722,8 @@ const RegistrationBook = ({
             </button>
           ) : (
             <button
-              type="button"
-              disabled={submitting || !registrationOpen}
-              onClick={handleSubmit}
+              type="submit"
+              disabled={submitting || !liveRegistrationOpen}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-55 disabled:cursor-not-allowed px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors"
             >
               {submitting ? (
@@ -694,6 +737,7 @@ const RegistrationBook = ({
             </button>
           )}
         </footer>
+        </form>
       </div>
     </div>
   )

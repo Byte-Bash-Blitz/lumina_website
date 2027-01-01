@@ -57,10 +57,15 @@ const SlotChestPicker = ({
   const day1Key = SHOWCASE_CONFIG.day1Label // 'Jan 9'
   const day2Key = SHOWCASE_CONFIG.day2Label // 'Jan 10'
   const normSelectedDay = selectedDay ? normalizeDayLabel(selectedDay) : ''
-  const [activeDay, setActiveDay] = useState(normSelectedDay || day1Key)
-
   const day1 = useMemo(() => buildDaySlots(bookedSlots?.[day1Key] || []), [bookedSlots, day1Key])
   const day2 = useMemo(() => buildDaySlots(bookedSlots?.[day2Key] || []), [bookedSlots, day2Key])
+  const [activeDay, setActiveDay] = useState(() => {
+    if (normSelectedDay) return normSelectedDay
+    const d1Booked = buildDaySlots(bookedSlots?.[day1Key] || []).bookedCount
+    const d2Booked = buildDaySlots(bookedSlots?.[day2Key] || []).bookedCount
+    if (d1Booked >= capPerDay && d2Booked < capPerDay) return day2Key
+    return day1Key
+  })
   const current = activeDay === day2Key ? day2 : day1
 
   const totalBooked = day1.bookedCount + day2.bookedCount
