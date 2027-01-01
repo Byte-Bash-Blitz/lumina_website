@@ -1267,7 +1267,7 @@ export function buildLuminaWorld(scene, textures, quality = 'high') {
   }
 
   // 10) FALLING CHERRY BLOSSOM PETALS (instanced tumbling sprites — tuned light for smooth 60fps!)
-  const petalCount = quality === 'low' ? 56 : quality === 'medium' ? 96 : 135
+  const petalCount = quality === 'low' ? 42 : quality === 'medium' ? 78 : 118
   const petalGeo = trackGeo(new THREE.PlaneGeometry(0.26, 0.26))
   const petalMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -1404,7 +1404,7 @@ export function buildLuminaWorld(scene, textures, quality = 'high') {
     spawnFootstepPuff,
     spawnCrystalBurst,
     setMonumentCount,
-    setMiningVisual(progress, broken, chestOpenAmount) {
+    setMiningVisual(progress, broken, chestOpenAmount, elapsed = 0) {
       if (broken) {
         crystalGroup.visible = false
         beam.visible = false
@@ -1423,12 +1423,12 @@ export function buildLuminaWorld(scene, textures, quality = 'high') {
             crackMat.map = crackTextures[stageIdx]
             crackMat.needsUpdate = true
           }
-          // Gentle crystal tremor (never dizzying!)
-          const shake = progress * 0.032
+          // Gentle crystal tremor (uses loop elapsed clock, zero performance.now() churn!)
+          const shake = progress * 0.03
           crystalCore.position.set(
-            Math.sin(performance.now() * 0.055) * shake,
+            Math.sin(elapsed * 52) * shake,
             0,
-            Math.cos(performance.now() * 0.048) * shake
+            Math.cos(elapsed * 47) * shake
           )
         } else {
           crackOverlay.visible = false

@@ -1,53 +1,83 @@
 import React, { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
-import {
-  downloadSlotCalendarIcs,
-  formatYearDisplay,
-  getClanTheme,
-  getStageLabel,
-} from './showcaseConfig'
+import { getClanTheme, normalizeDayLabel } from './showcaseConfig'
 import { buildQrPayload } from './showcaseService'
 import { renderPassToBlob } from './passCanvas'
 
-const ClanCrest = ({ theme, size = 36 }) => {
-  if (theme.hasLogo) {
-    return (
-      <img
-        src="/lumina.webp"
-        alt="Lumina crest"
-        className="object-contain"
-        style={{ width: size, height: size, mixBlendMode: 'lighten' }}
-      />
-    )
-  }
-  const paths = {
-    shield: 'M12 2L4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3z',
-    star: 'M12 2l2.9 6.3L22 9.2l-5 4.9 1.2 6.9L12 17.7 5.8 21l1.2-6.9-5-4.9 7.1-.9L12 2z',
-    crescent: 'M16 4a8 8 0 100 16 6.5 6.5 0 010-16z',
-  }
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
-      <path d={paths[theme.crest] || paths.star} fill={theme.primary} stroke={theme.secondary} strokeWidth="1.5" />
-    </svg>
-  )
-}
+const mono = { fontFamily: '"Courier New", ui-monospace, monospace' }
 
-const ShowcasePass3D = ({ pass, eventMeta, onFinishEnding, onCloseToExplore, onRegisterAnother }) => {
+const CornerStuds = ({ color }) => (
+  <>
+    {[
+      { top: 6, left: 6 },
+      { top: 6, right: 6 },
+      { bottom: 6, left: 6 },
+      { bottom: 6, right: 6 },
+    ].map((pos, idx) => (
+      <span
+        key={idx}
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          width: 7,
+          height: 7,
+          backgroundColor: color,
+          border: '1px solid #09060d',
+          pointerEvents: 'none',
+          zIndex: 3,
+          ...pos,
+        }}
+      />
+    ))}
+  </>
+)
+
+const VoxelSlot = ({ label, value, full = false, extra = null }) => (
+  <div
+    className={full ? 'col-span-2' : ''}
+    style={{
+      backgroundColor: 'rgba(10, 7, 16, 0.56)',
+      border: '2px solid rgba(0, 0, 0, 0.72)',
+      borderRightColor: 'rgba(255, 255, 255, 0.14)',
+      borderBottomColor: 'rgba(255, 255, 255, 0.14)',
+      boxShadow: 'inset 2px 2px 0 rgba(0, 0, 0, 0.45)',
+      padding: '7px 9px',
+      minWidth: 0,
+    }}
+  >
+    <p
+      className="uppercase font-bold leading-none"
+      style={{ ...mono, fontSize: 9, color: 'rgba(255, 255, 255, 0.58)' }}
+    >
+      {label}
+    </p>
+    <div className="flex items-center justify-between gap-2 mt-1 min-w-0">
+      <p
+        className="font-bold text-white truncate leading-snug"
+        style={{ ...mono, fontSize: 11 }}
+      >
+        {value}
+      </p>
+      {extra}
+    </div>
+  </div>
+)
+
+export const MinecraftPassCard = ({ pass, eventMeta, qrTokenOverride, statusText }) => {
   const [flipped, setFlipped] = useState(false)
   const [tilt, setTilt] = useState({ rx: 0, ry: 0 })
   const [qrUrl, setQrUrl] = useState('')
-  const [downloading, setDownloading] = useState(false)
-  const [shareNote, setShareNote] = useState('')
 
   const theme = getClanTheme(pass.clan)
-  const mono = { fontFamily: '"Courier New", ui-monospace, monospace' }
+  const dayLabel = normalizeDayLabel(pass.day || pass.event_id)
+  const effectiveQrToken = qrTokenOverride ?? pass.qr_token ?? ''
 
   useEffect(() => {
     let alive = true
-    QRCode.toDataURL(buildQrPayload(pass), {
+    QRCode.toDataURL(buildQrPayload({ ...pass, qr_token: effectiveQrToken }), {
       width: 240,
       margin: 1,
-      color: { dark: '#141020', light: '#fff9f2' },
+      color: { dark: '#120d1b', light: '#fff9f2' },
     })
       .then((url) => {
         if (alive) setQrUrl(url)
@@ -56,276 +86,424 @@ const ShowcasePass3D = ({ pass, eventMeta, onFinishEnding, onCloseToExplore, onR
     return () => {
       alive = false
     }
-  }, [pass])
+  }, [pass, effectiveQrToken])
 
   const handleMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect()
     const px = (e.clientX - rect.left) / rect.width - 0.5
     const py = (e.clientY - rect.top) / rect.height - 0.5
-    setTilt({ rx: -py * 14, ry: px * 16 })
+    setTilt({ rx: -py * 12, ry: px * 14 })
   }
 
-  const handleDownload = async () => {
+  const cardSurface = {
+    backfaceVisibility: 'hidden',
+    backgroundColor: theme.bgBottom,
+    backgroundImage: `
+      linear-gradient(155deg, ${theme.bgTop} 0%, ${theme.bgBottom} 62%, #09060f 100%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0, rgba(255,255,255,0.03) 2px, transparent 2px, transparent 24px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,0.03) 0, rgba(255,255,255,0.03) 2px, transparent 2px, transparent 24px)
+    `,
+    borderWidth: 4,
+    borderStyle: 'solid',
+    borderTopColor: theme.primary,
+    borderLeftColor: theme.primary,
+    borderRightColor: '#0b0812',
+    borderBottomColor: '#0b0812',
+    boxShadow: `0 0 0 3px #09060d, 0 0 0 5px ${theme.border}, 8px 10px 0 rgba(0, 0, 0, 0.72)`,
+    overflow: 'hidden',
+  }
+
+  const isAttended = Boolean(pass.checked_in)
+  const badgeLabel = statusText || (isAttended ? 'Attended' : 'Registered')
+
+  return (
+    <div
+      className="w-full max-w-[384px] cursor-pointer"
+      style={{ perspective: '1100px' }}
+      onMouseMove={handleMove}
+      onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
+      onClick={() => setFlipped((f) => !f)}
+      role="button"
+      tabIndex={0}
+      aria-label={flipped ? 'Show pass front' : 'Flip pass to QR code'}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          setFlipped((f) => !f)
+        }
+      }}
+    >
+      <div
+        className="relative w-full transition-transform duration-500"
+        style={{
+          transformStyle: 'preserve-3d',
+          transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry + (flipped ? 180 : 0)}deg)`,
+          minHeight: 382,
+        }}
+      >
+        {/* FRONT FACE */}
+        <div
+          className="relative w-full p-4 flex flex-col justify-between"
+          style={{ ...cardSurface, minHeight: 382 }}
+        >
+          <CornerStuds color={theme.secondary} />
+
+          {/* Subtle pixel block grid + transparent Lumina watermark */}
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              backgroundImage:
+                'linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px)',
+              backgroundSize: '20px 20px',
+              pointerEvents: 'none',
+            }}
+          />
+          <img
+            src="/lumina.webp"
+            alt=""
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              width: 230,
+              height: 230,
+              right: -24,
+              bottom: 18,
+              objectFit: 'contain',
+              opacity: 0.13,
+              mixBlendMode: 'screen',
+              pointerEvents: 'none',
+              userSelect: 'none',
+            }}
+          />
+          <img
+            src="/logo.webp"
+            alt=""
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              width: 240,
+              left: '50%',
+              top: '52%',
+              transform: 'translate(-50%, -50%) rotate(-12deg)',
+              objectFit: 'contain',
+              opacity: 0.08,
+              pointerEvents: 'none',
+              userSelect: 'none',
+            }}
+          />
+
+          <div className="relative" style={{ zIndex: 2 }}>
+            {/* Top Minecraft Plaque Header */}
+            <div
+              className="flex items-center justify-between gap-2 pb-3"
+              style={{ borderBottom: `2px solid rgba(255,255,255,0.14)` }}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-1 shrink-0" style={{ backgroundColor: 'rgba(0,0,0,0.45)', border: `2px solid ${theme.secondary}` }}>
+                  <img
+                    src="/byte-bash-blitz.png"
+                    alt="Byte Bash Blitz"
+                    className="object-contain block"
+                    style={{ width: 32, height: 32 }}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p
+                    className="uppercase tracking-[0.18em] leading-none truncate"
+                    style={{ fontSize: 7, color: theme.accentText }}
+                  >
+                    Byte Bash Blitz
+                  </p>
+                  <p
+                    className="text-white uppercase leading-tight mt-1 truncate"
+                    style={{ fontSize: 10, textShadow: '2px 2px 0 rgba(0,0,0,0.85)' }}
+                  >
+                    Project Showcase
+                  </p>
+                </div>
+              </div>
+
+              <span
+                className="px-2 py-1 font-bold uppercase whitespace-nowrap shrink-0"
+                style={{
+                  ...mono,
+                  fontSize: 9,
+                  backgroundColor: isAttended ? '#0e3320' : 'rgba(14, 48, 30, 0.9)',
+                  border: '2px solid #4ade80',
+                  color: '#bbf7d0',
+                }}
+              >
+                {badgeLabel}
+              </span>
+            </div>
+
+            {/* Project Title */}
+            <div className="mt-3.5 mb-3">
+              <h3
+                className="text-white uppercase leading-relaxed break-words"
+                style={{ fontSize: 14, textShadow: '2px 2px 0 rgba(0,0,0,0.9)' }}
+              >
+                {pass.project_title}
+              </h3>
+            </div>
+
+            {/* Minecraft Inventory Slot Cells */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <VoxelSlot label="Name" value={pass.name || '—'} />
+              <VoxelSlot label="Clan" value={pass.clan || '—'} />
+              <VoxelSlot label="Pass ID" value={pass.pass_id || 'LUM-2027-0001'} />
+              <VoxelSlot label="Date & Slot" value={`${dayLabel} · ${pass.slot || 'Slot 01'}`} />
+              {pass.tech_stack && <VoxelSlot label="Tech Stack" value={pass.tech_stack} full />}
+              <VoxelSlot
+                label="Time"
+                value={pass.time_window || '07:10 PM – 07:20 PM IST'}
+                full
+                extra={
+                  pass.extended_slot ? (
+                    <span
+                      className="px-1.5 py-0.5 uppercase font-bold whitespace-nowrap"
+                      style={{
+                        ...mono,
+                        fontSize: 8,
+                        backgroundColor: '#452c07',
+                        border: '1px solid #ffd166',
+                        color: '#fde68a',
+                      }}
+                    >
+                      Extra
+                    </span>
+                  ) : null
+                }
+              />
+            </div>
+          </div>
+
+          {/* Bottom Strip */}
+          <div
+            className="relative mt-3 pt-2.5 flex items-center justify-between gap-2"
+            style={{ zIndex: 2, borderTop: '2px solid rgba(255,255,255,0.14)' }}
+          >
+            <img
+              src="/logo.webp"
+              alt="Lumina"
+              style={{ height: 15, objectFit: 'contain', opacity: 0.85 }}
+            />
+            <span
+              className="font-bold uppercase whitespace-nowrap"
+              style={{ ...mono, fontSize: 10, color: theme.secondary }}
+            >
+              Tap for QR &gt;
+            </span>
+          </div>
+        </div>
+
+        {/* BACK FACE — ENCHANTED QR MAP */}
+        <div
+          className="absolute inset-0 w-full p-5 flex flex-col items-center justify-between text-center"
+          style={{ ...cardSurface, transform: 'rotateY(180deg)' }}
+        >
+          <CornerStuds color={theme.secondary} />
+          <img
+            src="/logo.webp"
+            alt=""
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              width: 240,
+              left: '50%',
+              top: '50%',
+              transform: 'translate(-50%, -50%) rotate(-12deg)',
+              opacity: 0.08,
+              pointerEvents: 'none',
+            }}
+          />
+
+          <img
+            src="/byte-bash-blitz.png"
+            alt="Byte Bash Blitz"
+            style={{ width: 42, height: 42, objectFit: 'contain', position: 'relative', zIndex: 2 }}
+          />
+          <div className="relative" style={{ zIndex: 2 }}>
+            <p
+              className="uppercase tracking-[0.2em] leading-none"
+              style={{ fontSize: 8, color: theme.secondary }}
+            >
+              Byte Bash Blitz
+            </p>
+            <p className="font-bold text-white mt-1.5" style={{ ...mono, fontSize: 13 }}>
+              {pass.pass_id || 'LUM-2027-0001'}
+            </p>
+          </div>
+
+          <div
+            className="relative p-2.5"
+            style={{
+              zIndex: 2,
+              backgroundColor: '#fffaf2',
+              border: `4px solid ${theme.primary}`,
+              boxShadow: '0 0 0 3px #09060d, 6px 6px 0 rgba(0,0,0,0.6)',
+            }}
+          >
+            {qrUrl ? (
+              <img
+                src={qrUrl}
+                alt="Showcase pass QR code"
+                style={{ width: 152, height: 152, display: 'block', imageRendering: 'pixelated' }}
+              />
+            ) : (
+              <div
+                className="flex items-center justify-center text-xs text-black"
+                style={{ ...mono, width: 152, height: 152 }}
+              >
+                Loading...
+              </div>
+            )}
+          </div>
+
+          <div className="relative flex flex-col items-center gap-1" style={{ zIndex: 2 }}>
+            <p className="font-bold text-white" style={{ ...mono, fontSize: 12 }}>
+              {dayLabel} · {pass.slot || 'Slot 01'}
+            </p>
+            <p
+              className="font-bold uppercase"
+              style={{ ...mono, fontSize: 10, color: theme.accentText }}
+            >
+              Tap to flip &lt;
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const ShowcasePass3D = ({ pass, eventMeta, onFinishEnding }) => {
+  const [downloading, setDownloading] = useState(false)
+  const [note, setNote] = useState('')
+
+  const handleSave = async () => {
     setDownloading(true)
-    setShareNote('')
+    setNote('')
     try {
       const blob = await renderPassToBlob(pass, eventMeta)
-      if (!blob) throw new Error('Unable to create image.')
+      if (!blob) throw new Error('export')
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `${pass.pass_id || 'lumina-showcase-pass'}.png`
+      a.download = `${pass.pass_id || 'lumina-pass'}.png`
       a.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1500)
-      setShareNote('Pass PNG downloaded!')
+      setNote('Saved!')
     } catch {
-      setShareNote('Could not export pass image.')
+      setNote('Could not save.')
     } finally {
       setDownloading(false)
     }
   }
 
   const handleShare = async () => {
-    setShareNote('')
-    const text = `I'm officially registered for Byte Bash Blitz Project Showcase hosted by Clan Lumina! Project: ${pass.project_title} (${pass.pass_id})`
+    setNote('')
+    const dayLabel = normalizeDayLabel(pass.day || pass.event_id)
+    const text = `Project Showcase — ${pass.project_title} (${pass.pass_id}) · ${dayLabel}, ${pass.slot} (${pass.time_window})`
     try {
       const blob = await renderPassToBlob(pass, eventMeta)
       const file = blob ? new File([blob], `${pass.pass_id || 'lumina-pass'}.png`, { type: 'image/png' }) : null
       if (navigator.share && file && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ title: 'Lumina Project Showcase Pass', text, files: [file] })
-        setShareNote('Shared!')
+        await navigator.share({ title: 'Project Showcase Pass', text, files: [file] })
         return
       }
       if (navigator.share) {
-        await navigator.share({ title: 'Lumina Project Showcase Pass', text, url: window.location.href })
-        setShareNote('Shared!')
+        await navigator.share({ title: 'Project Showcase Pass', text, url: window.location.href })
         return
       }
       await navigator.clipboard.writeText(`${text}\n${window.location.href}`)
-      setShareNote('Share text copied to clipboard!')
+      setNote('Copied!')
     } catch {
-      setShareNote('Sharing cancelled.')
+      setNote('')
     }
   }
 
   return (
-    <div className="fixed inset-0 z-40 overflow-y-auto bg-[#0f0917]/80 backdrop-blur-sm p-3 sm:p-6 flex items-start sm:items-center justify-center">
-      <div className="w-full max-w-md flex flex-col items-center gap-3 sm:gap-4 py-2 sm:py-0 my-auto">
-        <div className="text-center">
-          <p className="text-[8px] sm:text-[9px] uppercase tracking-[0.2em] text-[#ffd166]">
-            Official Exhibitor Pass
+    <div
+      className="fixed inset-0 z-40 overflow-y-auto p-4 sm:p-6 flex items-start sm:items-center justify-center"
+      style={{ backgroundColor: 'rgba(11, 7, 18, 0.82)', backdropFilter: 'blur(4px)' }}
+    >
+      <div className="w-full max-w-md flex flex-col items-center gap-4 py-2 sm:py-0 my-auto">
+        {pass.isDemo && (
+          <p className="text-[10px] font-bold text-[#fde68a]" style={mono}>
+            Local preview pass
           </p>
-          {pass.isDemo && (
-            <p className="text-[10px] font-bold text-[#fde68a] mt-0.5" style={mono}>
-              Local preview (connect Google Sheet for live save)
-            </p>
-          )}
-        </div>
+        )}
 
-        {/* 3D Tilt + Flip Container */}
-        <div
-          className="w-full max-w-[380px] cursor-pointer"
-          style={{ perspective: '1100px' }}
-          onMouseMove={handleMove}
-          onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
-          onClick={() => setFlipped((f) => !f)}
-          role="button"
-          tabIndex={0}
-          aria-label="Flip showcase pass"
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              setFlipped((f) => !f)
-            }
-          }}
-        >
-          <div
-            className="relative w-full min-h-[360px] sm:min-h-[410px] transition-transform duration-500"
-            style={{
-              transformStyle: 'preserve-3d',
-              transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry + (flipped ? 180 : 0)}deg)`,
-            }}
-          >
-            {/* FRONT FACE */}
-            <div
-              className="w-full min-h-[360px] sm:min-h-[410px] rounded-xl p-4 sm:p-5 border-4 shadow-[0_18px_48px_rgba(0,0,0,0.6)] flex flex-col justify-between"
-              style={{
-                backfaceVisibility: 'hidden',
-                background: `linear-gradient(155deg, ${theme.bgTop} 0%, ${theme.bgBottom} 100%)`,
-                borderColor: theme.border,
-              }}
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2 pb-2.5 sm:pb-3 border-b border-white/15">
-                  <div className="flex items-center gap-2">
-                    <ClanCrest theme={theme} size={32} />
-                    <div>
-                      <p className="text-[8px] uppercase tracking-widest" style={{ color: theme.accentText }}>
-                        Clan {theme.name}
-                      </p>
-                      <p className="text-[9px] sm:text-[10px] text-white mt-0.5">Project Showcase</p>
-                    </div>
-                  </div>
-                  <span
-                    className="px-2 py-1 text-[9px] font-bold bg-[#0c2d1b] border border-[#45c97a] text-[#98f5b8] whitespace-nowrap"
-                    style={mono}
-                  >
-                    ● Registered
-                  </span>
-                </div>
+        <MinecraftPassCard pass={pass} eventMeta={eventMeta} />
 
-                <div className="mt-3 sm:mt-4">
-                  <p className="text-[10px] uppercase font-bold" style={{ ...mono, color: theme.primary }}>
-                    {pass.category}
-                  </p>
-                  <h3 className="text-sm sm:text-base text-white mt-1 leading-relaxed break-words">
-                    {pass.project_title}
-                  </h3>
-                </div>
-
-                <div className="mt-3 sm:mt-4 grid grid-cols-2 gap-1.5 sm:gap-2.5 text-xs" style={mono}>
-                  {[
-                    ['Participant', pass.name],
-                    ['Department', pass.department],
-                    ['Year', formatYearDisplay(pass.year)],
-                    ['Clan', pass.clan],
-                    ['Pass ID', pass.pass_id || 'LUM-2027-0001'],
-                    ['Day & Slot', `${(pass.day || getStageLabel(pass.event_id)).replace('Day ', 'D')} · ${pass.slot || 'Slot 01'}`],
-                  ].map(([lbl, val]) => (
-                    <div key={lbl} className="bg-black/30 px-2 py-1.5 sm:px-2.5 sm:py-2 border border-white/10">
-                      <p className="text-[9px] uppercase text-white/60">{lbl}</p>
-                      <p className="text-[10px] sm:text-[11px] font-bold text-white truncate mt-0.5">{val}</p>
-                    </div>
-                  ))}
-                  <div className="col-span-2 bg-black/30 px-2 py-1.5 sm:px-2.5 border border-white/10 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-[9px] uppercase text-white/60">10-Min Slot · {eventMeta?.venue || 'Google Meet'}</p>
-                      <p className="text-[10px] sm:text-[11px] font-bold text-white truncate mt-0.5">
-                        {pass.time_window || '07:00 PM – 07:10 PM IST'}
-                      </p>
-                    </div>
-                    {pass.extended_slot && (
-                      <span className="px-1.5 py-0.5 bg-[#3b2708] border border-[#ffd166]/60 text-[9px] text-[#ffe599] font-bold whitespace-nowrap">
-                        Extra
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-white/15 flex items-center justify-between gap-2 text-[10px]" style={mono}>
-                <span className="text-white/75 truncate">
-                  {eventMeta?.eventDate || 'TBA · 2027'} · {eventMeta?.venue || 'Google Meet'}
-                </span>
-                <span style={{ color: theme.secondary }} className="font-bold whitespace-nowrap">
-                  Flip &gt;
-                </span>
-              </div>
-            </div>
-
-            {/* BACK FACE — REAL QR CODE */}
-            <div
-              className="absolute inset-0 w-full rounded-xl p-4 sm:p-5 border-4 shadow-[0_18px_48px_rgba(0,0,0,0.6)] flex flex-col items-center justify-between text-center"
-              style={{
-                backfaceVisibility: 'hidden',
-                transform: 'rotateY(180deg)',
-                background: `linear-gradient(160deg, ${theme.bgBottom} 0%, ${theme.bgTop} 100%)`,
-                borderColor: theme.border,
-              }}
-            >
-              <div>
-                <p className="text-[8px] sm:text-[9px] uppercase tracking-[0.2em]" style={{ color: theme.secondary }}>
-                  Verification QR Pass
-                </p>
-                <p className="text-xs text-white mt-1" style={mono}>
-                  {pass.pass_id || 'LUM-2027-0001'}
-                </p>
-              </div>
-
-              <div className="p-2.5 sm:p-3 bg-[#fff9f2] border-4 shadow-[4px_4px_0_rgba(0,0,0,0.45)]" style={{ borderColor: theme.primary }}>
-                {qrUrl ? (
-                  <img src={qrUrl} alt="Showcase verification QR code" className="w-32 h-32 sm:w-40 sm:h-40 block" />
-                ) : (
-                  <div className="w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center text-xs text-black" style={mono}>
-                    Loading QR...
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-0.5">
-                <p className="text-xs font-bold text-white" style={mono}>
-                  {getStageLabel(pass.day || pass.event_id)} · {pass.slot || 'Slot 01'}
-                </p>
-                <p className="text-[10px] sm:text-[11px] text-white/75" style={mono}>
-                  Scan to open 3D pass &amp; check in.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="w-full max-w-[380px] grid grid-cols-3 gap-2">
+        {/* Strictly the 3 clean actions: Celebrate · Share · Save */}
+        <div className="w-full max-w-[384px] grid grid-cols-3 gap-2.5 pt-1">
           <button
             type="button"
-            disabled={downloading}
-            onClick={handleDownload}
-            className="min-h-[40px] py-2 px-1.5 bg-[#f5b6cc] hover:bg-[#ffc8dc] text-[#281122] border-3 border-[#6e2a46] text-[8px] uppercase shadow-[3px_3px_0_#000] whitespace-nowrap"
+            onClick={onFinishEnding}
+            className="min-h-[42px] py-2.5 px-2 uppercase text-[9px] font-bold active:translate-y-0.5"
+            style={{
+              backgroundColor: '#ffd166',
+              color: '#2b1603',
+              borderWidth: 3,
+              borderStyle: 'solid',
+              borderTopColor: '#fff1b8',
+              borderLeftColor: '#fff1b8',
+              borderRightColor: '#7a5310',
+              borderBottomColor: '#7a5310',
+              boxShadow: '3px 3px 0 #000',
+            }}
           >
-            {downloading ? '...' : 'Save PNG'}
+            Celebrate
           </button>
           <button
             type="button"
             onClick={handleShare}
-            className="min-h-[40px] py-2 px-1.5 bg-[#231932] hover:bg-[#312346] text-[#ffe8f1] border-3 border-[#7a5d8e] text-[8px] uppercase shadow-[3px_3px_0_#000] whitespace-nowrap"
+            className="min-h-[42px] py-2.5 px-2 uppercase text-[9px] font-bold active:translate-y-0.5"
+            style={{
+              backgroundColor: '#2a1d3d',
+              color: '#f5e8ff',
+              borderWidth: 3,
+              borderStyle: 'solid',
+              borderTopColor: '#8d6cb8',
+              borderLeftColor: '#8d6cb8',
+              borderRightColor: '#120a1d',
+              borderBottomColor: '#120a1d',
+              boxShadow: '3px 3px 0 #000',
+            }}
           >
             Share
           </button>
           <button
             type="button"
-            onClick={() => setFlipped((f) => !f)}
-            className="min-h-[40px] py-2 px-1.5 bg-[#1c2335] hover:bg-[#28324b] text-[#ffd166] border-3 border-[#6e5621] text-[8px] uppercase shadow-[3px_3px_0_#000] whitespace-nowrap"
+            disabled={downloading}
+            onClick={handleSave}
+            className="min-h-[42px] py-2.5 px-2 uppercase text-[9px] font-bold active:translate-y-0.5"
+            style={{
+              backgroundColor: '#f5b6cc',
+              color: '#281122',
+              borderWidth: 3,
+              borderStyle: 'solid',
+              borderTopColor: '#fff0f6',
+              borderLeftColor: '#fff0f6',
+              borderRightColor: '#6e2a46',
+              borderBottomColor: '#6e2a46',
+              boxShadow: '3px 3px 0 #000',
+              opacity: downloading ? 0.65 : 1,
+            }}
           >
-            {flipped ? 'Front' : 'QR Code'}
+            {downloading ? '...' : 'Save'}
           </button>
         </div>
 
-        {shareNote && (
+        {note && (
           <p className="text-xs font-bold text-[#a7f3c6]" style={mono}>
-            {shareNote}
+            {note}
           </p>
         )}
-
-        <div className="w-full max-w-[380px] flex flex-wrap items-center justify-center gap-2 pt-0.5">
-          <button
-            type="button"
-            onClick={() => downloadSlotCalendarIcs(pass, eventMeta)}
-            className="min-h-[38px] px-3 py-2 bg-[#1c2335] hover:bg-[#28324b] text-[#ffd166] border-2 border-[#6e5621] text-[8px] uppercase"
-          >
-            Calendar
-          </button>
-          <button
-            type="button"
-            onClick={onFinishEnding}
-            className="min-h-[38px] px-3.5 py-2 bg-[#ffd166] hover:bg-[#ffe094] text-[#281802] border-3 border-[#7a5310] text-[8px] uppercase shadow-[3px_3px_0_#000]"
-          >
-            Done
-          </button>
-          <button
-            type="button"
-            onClick={onRegisterAnother}
-            className="min-h-[38px] px-3 py-2 bg-[#123824] hover:bg-[#194e32] text-[#a7f3c6] border-2 border-[#45c97a] text-[8px] uppercase"
-          >
-            New Entry
-          </button>
-          <button
-            type="button"
-            onClick={onCloseToExplore}
-            className="min-h-[38px] px-3 py-2 bg-[#1c1a29] hover:bg-[#2b2740] text-white/90 border-2 border-white/30 text-[8px] uppercase"
-          >
-            Explore
-          </button>
-        </div>
       </div>
     </div>
   )

@@ -104,7 +104,7 @@ export function createVoxelPlayer() {
   pack.position.set(0, 0.04, 0.21)
   torso.add(belt, buckle, scarf, scarfTail, pack)
 
-  // Arms
+  // Arms (pivots at shoulder; POSITIVE rotation.x swings hanging arm FORWARD toward -Z!)
   const armGeo = track(new THREE.BoxGeometry(0.22, 0.62, 0.22))
   const leftArmPivot = new THREE.Group()
   leftArmPivot.position.set(-0.37, 1.24, 0)
@@ -124,11 +124,15 @@ export function createVoxelPlayer() {
   rightHand.position.y = -0.52
   rightArmPivot.add(rightArm, rightHand)
 
-  // Custom Lumina Crystal Pickaxe held in right hand (angled clearly so pink blade reads cleanly!)
+  // True Minecraft right-hand fist grip: pickaxe handle sits right inside the hand,
+  // head curves cleanly forward along -Z (verified mathematically in Three.js world space!).
+  const handGrip = new THREE.Group()
+  handGrip.position.set(0.0, -0.52, -0.04)
+  handGrip.rotation.set(-0.55, 0, 0)
   const pickaxe = createPixelPickaxe(track)
-  pickaxe.position.set(0.08, -0.5, -0.24)
-  pickaxe.rotation.set(-0.35, Math.PI * 0.45, -0.2)
-  rightArmPivot.add(pickaxe)
+  pickaxe.rotation.set(0, Math.PI * 0.5, 0)
+  handGrip.add(pickaxe)
+  rightArmPivot.add(handGrip)
 
   // Legs
   const legGeo = track(new THREE.BoxGeometry(0.23, 0.56, 0.24))
@@ -152,69 +156,153 @@ export function createVoxelPlayer() {
 
   root.add(head, torso, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot)
 
-  // First-person held pickaxe viewmodel (attached directly to camera!)
+  // First-person held pickaxe viewmodel (attached directly to camera — framed so full head shows!)
   const fpViewmodel = new THREE.Group()
   const fpPick = createPixelPickaxe(track)
-  fpPick.scale.setScalar(0.88)
-  fpPick.position.set(0.46, -0.44, -0.82)
-  fpPick.rotation.set(0.24, -0.35, -0.34)
+  fpPick.scale.setScalar(0.68)
+  fpPick.position.set(0.42, -0.52, -0.86)
+  fpPick.rotation.set(0.18, -0.32, -0.28)
   fpViewmodel.add(fpPick)
   fpViewmodel.visible = false
 
   let walkPhase = 0
-  let swingPhase = 0
+  let landSquash = 0
+  let prevGrounded = true
+
+  // Smooth 3-stage Minecraft mining swing curve (swingT in [0, 1]):
+  // 0.00 -> 0.34: wind-up high overhead
+  // 0.34 -> 0.56: sharp whip strike straight forward into crystal block
+  // 0.56 -> 1.00: crisp impact recoil & smooth recovery to guard pose
+  const evalSwingCurve = (t) => {
+    if (t <= 0) return { active: false, armRx: 0.3, gripRx: -0.55, torsoRx: 0, armRz: 0, fpSwing: 0, fpLift: 0 }
+    if (t < 0.34) {
+      const k = t / 0.34
+      const ease = 1 - (1 - k) * (1 - k)
+      return {
+        active: true,
+        armRx: THREE.MathUtils.lerp(0.32, 1.98, ease),
+        gripRx: THREE.MathUtils.lerp(-0.55, -0.95, ease),
+        torsoRx: THREE.MathUtils.lerp(0, 0.08, ease),
+        armRz: THREE.MathUtils.lerp(0, 0.14, ease),
+        fpSwing: -ease * 0.38,
+        fpLift: ease * 0.16,
+      }
+    }
+    if (t < 0.56) {
+      const k = (t - 0.34) / 0.22
+      const ease = k * k * (3 - 2 * k)
+      return {
+        active: true,
+        armRx: THREE.MathUtils.lerp(1.98, 0.88, ease),
+        gripRx: THREE.MathUtils.lerp(-0.95, -1.26, ease),
+        torsoRx: THREE.MathUtils.lerp(0.08, -0.2, ease),
+        armRz: THREE.MathUtils.lerp(0.14, -0.2, ease),
+        fpSwing: THREE.MathUtils.lerp(-0.38, 0.92, ease),
+        fpLift: THREE.MathUtils.lerp(0.16, -0.1, ease),
+      }
+    }
+    const k = (t - 0.56) / 0.44
+    const ease = 1 - Math.pow(1 - k, 2)
+    return {
+      active: true,
+      armRx: THREE.MathUtils.lerp(0.88, 0.32, ease),
+      gripRx: THREE.MathUtils.lerp(-1.26, -0.55, ease),
+      torsoRx: THREE.MathUtils.lerp(-0.2, 0, ease),
+      armRz: THREE.MathUtils.lerp(-0.2, 0, ease),
+      fpSwing: THREE.MathUtils.lerp(0.92, 0, ease),
+      fpLift: THREE.MathUtils.lerp(-0.1, 0, ease),
+    }
+  }
 
   return {
     root,
     fpViewmodel,
-    update(dt, elapsed, { speed, grounded, sprinting, firstPerson, mining = false }) {
+    update(dt, elapsed, { speed, grounded, sprinting, firstPerson, swingT = 0, showPickaxe = true }) {
       root.visible = !firstPerson
-      fpViewmodel.visible = firstPerson
+      fpViewmodel.visible = firstPerson && showPickaxe
+      handGrip.visible = showPickaxe
 
-      if (mining) {
-        swingPhase += dt * 16.5
-      } else {
-        swingPhase = THREE.MathUtils.lerp(swingPhase, 0, Math.min(1, dt * 8))
-      }
-      const swingSin = mining ? Math.abs(Math.sin(swingPhase)) : 0
+      // Subtle landing knee-bend squash when touching ground after a jump
+      if (grounded && !prevGrounded) landSquash = 1.0
+      prevGrounded = grounded
+      if (landSquash > 0) landSquash = Math.max(0, landSquash - dt * 5.2)
+      const squashAmt = Math.sin(landSquash * Math.PI) * 0.08
 
+      const swing = evalSwingCurve(swingT)
+      const kMove = 1 - Math.exp(-11 * dt)
+      const kIdle = 1 - Math.exp(-9 * dt)
+
+      // Smooth hip bounce + landing squash
+      let bobY = -squashAmt
       if (speed > 0.25 && grounded) {
-        walkPhase += dt * (sprinting ? 14 : 9.5)
-        const amp = sprinting ? 0.85 : 0.56
+        walkPhase += dt * (sprinting ? 14.2 : 9.6)
+        const amp = sprinting ? 0.82 : 0.54
         leftLegPivot.rotation.x = Math.sin(walkPhase) * amp
         rightLegPivot.rotation.x = -Math.sin(walkPhase) * amp
-        leftArmPivot.rotation.x = -Math.sin(walkPhase) * amp * 0.85
-        rightArmPivot.rotation.x = mining ? -0.45 - swingSin * 1.25 : Math.sin(walkPhase) * amp * 0.55 - 0.18
-        torso.rotation.x = sprinting ? 0.14 : 0.05
-        root.position.y += Math.abs(Math.cos(walkPhase)) * 0.045
-        scarfTail.rotation.x = 0.25 + Math.abs(Math.sin(walkPhase)) * 0.35
+        leftArmPivot.rotation.x = -Math.sin(walkPhase) * amp * 0.78
+        if (swing.active) {
+          rightArmPivot.rotation.x = swing.armRx
+          rightArmPivot.rotation.z = swing.armRz
+          handGrip.rotation.x = swing.gripRx
+          torso.rotation.x = swing.torsoRx
+        } else {
+          rightArmPivot.rotation.x = Math.sin(walkPhase) * amp * 0.42 + (showPickaxe ? 0.28 : 0.05)
+          rightArmPivot.rotation.z = THREE.MathUtils.lerp(rightArmPivot.rotation.z, -0.05, kMove)
+          handGrip.rotation.x = THREE.MathUtils.lerp(handGrip.rotation.x, -0.55, kMove)
+          torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, sprinting ? -0.14 : -0.05, kMove)
+        }
+        bobY += Math.abs(Math.cos(walkPhase)) * (sprinting ? 0.065 : 0.042)
+        // Negative X trails scarf bottom BACKWARD (+Z) away from backpack!
+        scarfTail.rotation.x = -0.16 - Math.abs(Math.sin(walkPhase)) * (sprinting ? 0.42 : 0.26)
       } else if (!grounded) {
-        leftLegPivot.rotation.x = THREE.MathUtils.lerp(leftLegPivot.rotation.x, 0.38, dt * 10)
-        rightLegPivot.rotation.x = THREE.MathUtils.lerp(rightLegPivot.rotation.x, -0.28, dt * 10)
-        leftArmPivot.rotation.x = THREE.MathUtils.lerp(leftArmPivot.rotation.x, -0.45, dt * 10)
-        rightArmPivot.rotation.x = mining ? -0.5 - swingSin * 1.2 : THREE.MathUtils.lerp(rightArmPivot.rotation.x, -0.3, dt * 10)
-        scarfTail.rotation.x = 0.45
+        leftLegPivot.rotation.x = THREE.MathUtils.lerp(leftLegPivot.rotation.x, 0.36, kMove)
+        rightLegPivot.rotation.x = THREE.MathUtils.lerp(rightLegPivot.rotation.x, -0.26, kMove)
+        leftArmPivot.rotation.x = THREE.MathUtils.lerp(leftArmPivot.rotation.x, 0.42, kMove)
+        if (swing.active) {
+          rightArmPivot.rotation.x = swing.armRx
+          rightArmPivot.rotation.z = swing.armRz
+          handGrip.rotation.x = swing.gripRx
+        } else {
+          rightArmPivot.rotation.x = THREE.MathUtils.lerp(rightArmPivot.rotation.x, 0.52, kMove)
+          rightArmPivot.rotation.z = THREE.MathUtils.lerp(rightArmPivot.rotation.z, 0, kMove)
+          handGrip.rotation.x = THREE.MathUtils.lerp(handGrip.rotation.x, -0.55, kMove)
+        }
+        torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, -0.08, kMove)
+        scarfTail.rotation.x = THREE.MathUtils.lerp(scarfTail.rotation.x, -0.52, kMove)
       } else {
-        // Gentle idle breathing + crisp mining swing
-        const breath = Math.sin(elapsed * 2.2) * 0.03
-        leftLegPivot.rotation.x = THREE.MathUtils.lerp(leftLegPivot.rotation.x, 0, dt * 10)
-        rightLegPivot.rotation.x = THREE.MathUtils.lerp(rightLegPivot.rotation.x, 0, dt * 10)
-        leftArmPivot.rotation.x = THREE.MathUtils.lerp(leftArmPivot.rotation.x, breath, dt * 8)
-        rightArmPivot.rotation.x = mining
-          ? -0.35 - swingSin * 1.35
-          : THREE.MathUtils.lerp(rightArmPivot.rotation.x, -0.15 - breath, dt * 8)
-        torso.rotation.x = mining ? swingSin * 0.16 : THREE.MathUtils.lerp(torso.rotation.x, 0, dt * 8)
-        scarfTail.rotation.x = 0.1 + Math.sin(elapsed * 3.0) * 0.08
+        const breath = Math.sin(elapsed * 2.1) * 0.025
+        leftLegPivot.rotation.x = THREE.MathUtils.lerp(leftLegPivot.rotation.x, 0, kIdle)
+        rightLegPivot.rotation.x = THREE.MathUtils.lerp(rightLegPivot.rotation.x, 0, kIdle)
+        if (swing.active) {
+          leftArmPivot.rotation.x = THREE.MathUtils.lerp(leftArmPivot.rotation.x, -0.28, 1 - Math.exp(-16 * dt))
+          rightArmPivot.rotation.x = swing.armRx
+          rightArmPivot.rotation.z = swing.armRz
+          handGrip.rotation.x = swing.gripRx
+          torso.rotation.x = swing.torsoRx
+          torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, swingT < 0.34 ? -0.14 : 0.12, 1 - Math.exp(-14 * dt))
+        } else {
+          leftArmPivot.rotation.x = THREE.MathUtils.lerp(leftArmPivot.rotation.x, breath, kIdle)
+          rightArmPivot.rotation.x = THREE.MathUtils.lerp(rightArmPivot.rotation.x, (showPickaxe ? 0.3 : 0.04) - breath, kIdle)
+          rightArmPivot.rotation.z = THREE.MathUtils.lerp(rightArmPivot.rotation.z, -0.04, kIdle)
+          handGrip.rotation.x = THREE.MathUtils.lerp(handGrip.rotation.x, -0.55, kIdle)
+          torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0, kIdle)
+          torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, 0, kIdle)
+        }
+        scarfTail.rotation.x = -0.08 - Math.abs(Math.sin(elapsed * 2.4)) * 0.07
       }
+      root.position.y += bobY
 
-      // First-person viewmodel gentle bob + crisp pickaxe swing impact
-      if (firstPerson) {
-        const bobAmp = speed > 0.25 && grounded ? (sprinting ? 0.04 : 0.022) : 0.006
-        fpPick.position.x = 0.46 + Math.sin(walkPhase * 0.5 + elapsed) * bobAmp * 0.7 - swingSin * 0.18
-        fpPick.position.y = -0.44 + Math.abs(Math.cos(walkPhase + elapsed * 1.4)) * bobAmp + swingSin * 0.12
-        fpPick.position.z = -0.82 - swingSin * 0.16
-        fpPick.rotation.x = 0.24 - swingSin * 0.95
-        fpPick.rotation.z = -0.34 + swingSin * 0.25
+      // First-person viewmodel gentle walk bob + synchronized crisp 3-phase mining chop!
+      if (firstPerson && showPickaxe) {
+        const bobAmp = speed > 0.25 && grounded ? (sprinting ? 0.032 : 0.018) : 0.004
+        const swayX = Math.sin(walkPhase * 0.5 + elapsed) * bobAmp * 0.6
+        const swayY = Math.abs(Math.cos(walkPhase + elapsed * 1.3)) * bobAmp
+        fpPick.position.x = 0.42 + swayX - Math.max(0, swing.fpSwing) * 0.22
+        fpPick.position.y = -0.52 + swayY + swing.fpLift - Math.max(0, swing.fpSwing) * 0.07
+        fpPick.position.z = -0.86 - Math.max(0, swing.fpSwing) * 0.16
+        fpPick.rotation.x = 0.18 - swing.fpSwing * 0.92
+        fpPick.rotation.y = -0.32 + Math.max(0, swing.fpSwing) * 0.24
+        fpPick.rotation.z = -0.28 + swing.fpSwing * 0.38
       }
     },
     dispose() {
@@ -226,24 +314,43 @@ export function createVoxelPlayer() {
 function createPixelPickaxe(track) {
   const g = new THREE.Group()
   const handleMat = track(new THREE.MeshLambertMaterial({ color: '#7a5233' }))
+  const gripMat = track(new THREE.MeshLambertMaterial({ color: '#3b2416' }))
+  const collarMat = track(new THREE.MeshLambertMaterial({ color: '#e5a93c' }))
   const headMat = track(
     new THREE.MeshStandardMaterial({
       color: '#f2a9cb',
       emissive: '#d87fb8',
-      emissiveIntensity: 0.22,
-      roughness: 0.3,
+      emissiveIntensity: 0.2,
+      roughness: 0.32,
     })
   )
-  const tipMat = track(new THREE.MeshLambertMaterial({ color: '#fff3f8' }))
+  const tipMat = track(new THREE.MeshLambertMaterial({ color: '#fff4f9' }))
 
-  const handle = new THREE.Mesh(track(new THREE.BoxGeometry(0.08, 0.78, 0.08)), handleMat)
-  const headCenter = new THREE.Mesh(track(new THREE.BoxGeometry(0.46, 0.11, 0.1)), headMat)
-  headCenter.position.y = 0.34
-  const tipL = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 0.14, 0.09)), tipMat)
-  tipL.position.set(-0.24, 0.25, 0)
-  const tipR = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 0.14, 0.09)), tipMat)
-  tipR.position.set(0.24, 0.25, 0)
-  g.add(handle, headCenter, tipL, tipR)
+  // Handle anchored so fist grips around y = 0 (short pommel below, long shaft above!)
+  const gripWrap = new THREE.Mesh(track(new THREE.BoxGeometry(0.105, 0.18, 0.105)), gripMat)
+  gripWrap.position.y = 0.0
+  const handle = new THREE.Mesh(track(new THREE.BoxGeometry(0.082, 0.72, 0.082)), handleMat)
+  handle.position.y = 0.22
+  handle.castShadow = true
+  const pommel = new THREE.Mesh(track(new THREE.BoxGeometry(0.11, 0.07, 0.11)), collarMat)
+  pommel.position.y = -0.14
+  const collar = new THREE.Mesh(track(new THREE.BoxGeometry(0.12, 0.07, 0.12)), collarMat)
+  collar.position.y = 0.48
+
+  // Curved voxel crystal pickaxe blade (curves along +/-X -> rotates into forward -Z/+Z!)
+  const headCenter = new THREE.Mesh(track(new THREE.BoxGeometry(0.32, 0.11, 0.1)), headMat)
+  headCenter.position.y = 0.56
+  headCenter.castShadow = true
+  const midL = new THREE.Mesh(track(new THREE.BoxGeometry(0.13, 0.1, 0.095)), headMat)
+  midL.position.set(-0.2, 0.50, 0)
+  const midR = new THREE.Mesh(track(new THREE.BoxGeometry(0.13, 0.1, 0.095)), headMat)
+  midR.position.set(0.2, 0.50, 0)
+  const tipL = new THREE.Mesh(track(new THREE.BoxGeometry(0.11, 0.12, 0.088)), tipMat)
+  tipL.position.set(-0.29, 0.40, 0)
+  const tipR = new THREE.Mesh(track(new THREE.BoxGeometry(0.11, 0.12, 0.088)), tipMat)
+  tipR.position.set(0.29, 0.40, 0)
+
+  g.add(gripWrap, handle, pommel, collar, headCenter, midL, midR, tipL, tipR)
   return g
 }
 
@@ -432,11 +539,9 @@ export function createLuminaCat(scene) {
   let isMoving = false
 
   const MENTOR_TIPS = [
-    'Follow the stone path over the bridge.',
-    'Stand right on the dais to mine the crystal.',
-    'Use 1ST / 3RD to switch camera view.',
-    'Each creator gets a 10-min Google Meet slot.',
-    'Break the crystal to unlock your book.',
+    'Follow the stone path to the crystal.',
+    'Mine the crystal to unlock the chest.',
+    'Open the chest to register.',
   ]
   let tipIndex = 0
 
@@ -445,10 +550,15 @@ export function createLuminaCat(scene) {
     messageTimer = duration
   }
 
+  let celebrationSlotText = ''
+
   const triggerPet = (blockBroken = false) => {
     if (state === 'celebrate') {
       happyJump = 0.45
-      setMessage('Pass forged! See you on Google Meet.', 3.6)
+      setMessage(
+        celebrationSlotText ? `See you on ${celebrationSlotText}!` : 'Your pass is ready!',
+        3.8
+      )
       emitHearts()
       return
     }
@@ -496,7 +606,7 @@ export function createLuminaCat(scene) {
     if (state !== 'cheer') {
       state = 'cheer'
       stateTimer = 0
-      setMessage('Hold steady — almost there!', 1.8)
+      setMessage('Nice swing — keep going!', 1.8)
     }
   }
 
@@ -509,16 +619,21 @@ export function createLuminaCat(scene) {
     emitHearts()
   }
 
-  const celebrateOnCraftingTable = () => {
+  const celebrateOnCraftingTable = (slotSummary = '') => {
+    celebrationSlotText = String(slotSummary || '').trim()
     cheerTimer = 0
     state = 'celebrate'
     stateTimer = 0
     happyJump = 0.45
-    setMessage('Your pass is ready! See you on Google Meet.', 6.0)
+    setMessage(
+      celebrationSlotText ? `See you on ${celebrationSlotText}!` : 'Your pass is ready!',
+      6.0
+    )
     emitHearts()
   }
 
   const resetForNewRun = () => {
+    celebrationSlotText = ''
     cheerTimer = 0
     happyJump = 0
     state = 'sit'
@@ -633,7 +748,6 @@ export function createLuminaCat(scene) {
             state = 'stretch'
           } else if (state === 'stretch') {
             state = 'sleep'
-            setMessage('zZz…', 2.4)
           } else {
             state = 'sit'
           }

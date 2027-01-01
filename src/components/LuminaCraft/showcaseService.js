@@ -2,10 +2,11 @@ import {
   SHOWCASE_CONFIG,
   assignDayAndSlot,
   computeSlotTimeWindow,
+  normalizeDayLabel,
   parseSlotNumber,
 } from './showcaseConfig'
 
-const DRAFT_KEY = 'lumina_craft_draft_v1'
+const DRAFT_KEY = 'lumina_craft_draft_v2'
 const DEMO_KEY = 'lumina_craft_demo_entries_v1'
 const DEMO_ATTENDANCE_KEY = 'lumina_craft_demo_attendance_v1'
 const DEMO_SETTINGS_KEY = 'lumina_craft_demo_settings_v1'
@@ -76,13 +77,11 @@ function normalizePass(pass, isDemo = false) {
   if (!pass) return null
   const slotNum = parseSlotNumber(pass.slot)
   const fallbackTw = computeSlotTimeWindow(slotNum)
-  const day =
-    pass.day ||
-    (pass.event_id === SHOWCASE_CONFIG.day2EventId ? 'Day 2' : 'Day 1')
+  const day = normalizeDayLabel(pass.day || pass.event_id)
   return {
     ...pass,
     day,
-    event_id: day === 'Day 2' ? SHOWCASE_CONFIG.day2EventId : SHOWCASE_CONFIG.day1EventId,
+    event_id: day === SHOWCASE_CONFIG.day2Label ? SHOWCASE_CONFIG.day2EventId : SHOWCASE_CONFIG.day1EventId,
     time_window: pass.time_window || fallbackTw.timeWindow,
     extended_slot: pass.extended_slot ?? fallbackTw.isExtended,
     venue: pass.venue || SHOWCASE_CONFIG.venueDisplay,
@@ -90,8 +89,36 @@ function normalizePass(pass, isDemo = false) {
   }
 }
 
+/** Merge both new ("Jan 9"/"Jan 10") and legacy ("Day 1"/"Day 2") keys strictly within Slot 01–14. */
+function normalizeBookedSlots(raw) {
+  const cap = SHOWCASE_CONFIG.maxSlotsPerDay || 14
+  const keepValid = (list) =>
+    Array.from(
+      new Set(
+        list
+          .map((lbl) => {
+            const m = String(lbl ?? '').match(/\d+/)
+            return m ? parseInt(m[0], 10) : 0
+          })
+          .filter((n) => n >= 1 && n <= cap)
+          .map((n) => `Slot ${String(n).padStart(2, '0')}`)
+      )
+    )
+  const d1 = [
+    ...(Array.isArray(raw?.[SHOWCASE_CONFIG.day1Label]) ? raw[SHOWCASE_CONFIG.day1Label] : []),
+    ...(Array.isArray(raw?.['Day 1']) ? raw['Day 1'] : []),
+  ]
+  const d2 = [
+    ...(Array.isArray(raw?.[SHOWCASE_CONFIG.day2Label]) ? raw[SHOWCASE_CONFIG.day2Label] : []),
+    ...(Array.isArray(raw?.['Day 2']) ? raw['Day 2'] : []),
+  ]
+  return {
+    [SHOWCASE_CONFIG.day1Label]: keepValid(d1),
+    [SHOWCASE_CONFIG.day2Label]: keepValid(d2),
+  }
+}
+
 async function postToSheets(payload) {
-  // text/plain keeps Apps Script requests as CORS simple requests (zero OPTIONS preflight failure!)
   const res = await fetch(SHEETS_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -106,7 +133,12 @@ async function postToSheets(payload) {
     throw new Error('Unexpected response from Google Sheets backend. Check Apps Script deployment access ("Anyone").')
   }
   if (!res.ok || data?.ok === false) {
-    const err = new Error(data?.error || 'Request to Google Sheets failed.')
+    const rawMsg = data?.error || 'Request to Google Sheets failed.'
+    const friendlyMsg =
+      rawMsg === 'Please complete all required fields.'
+        ? 'Your Google Sheet script is outdated. Paste the new Code.gs and click Deploy -> Manage deployments -> Edit -> New version -> Deploy.'
+        : rawMsg
+    const err = new Error(friendlyMsg)
     err.code = data?.code
     throw err
   }
@@ -130,23 +162,19 @@ async function getFromSheets(params) {
   return data
 }
 
-function normalizeBookedSlots(raw) {
-  return {
-    'Day 1': Array.isArray(raw?.['Day 1']) ? raw['Day 1'].map(String) : [],
-    'Day 2': Array.isArray(raw?.['Day 2']) ? raw['Day 2'].map(String) : [],
-  }
-}
-
 function computeDemoStats() {
   const entries = readJson(DEMO_KEY, [])
   const settings = readJson(DEMO_SETTINGS_KEY, { registration_open: true, meet_link: '' })
-  const bookedSlots = { 'Day 1': [], 'Day 2': [] }
+  const bookedSlots = {
+    [SHOWCASE_CONFIG.day1Label]: [],
+    [SHOWCASE_CONFIG.day2Label]: [],
+  }
   entries.forEach((e) => {
-    const dayKey = (e.day || (e.event_id === SHOWCASE_CONFIG.day2EventId ? 'Day 2' : 'Day 1')) === 'Day 2' ? 'Day 2' : 'Day 1'
+    const dayKey = normalizeDayLabel(e.day || e.event_id)
     if (e.slot) bookedSlots[dayKey].push(String(e.slot))
   })
-  const day1 = bookedSlots['Day 1'].length
-  const day2 = bookedSlots['Day 2'].length
+  const day1 = bookedSlots[SHOWCASE_CONFIG.day1Label].length
+  const day2 = bookedSlots[SHOWCASE_CONFIG.day2Label].length
   const attended = entries.filter((e) => e.checked_in).length
   const clans = { Lumina: 0, Aura7f: 0, Belmonts: 0, 'Shadastria Adepti': 0 }
   entries.forEach((e) => {
@@ -162,18 +190,15 @@ function computeDemoStats() {
     registrationOpen: Boolean(settings.registration_open ?? true),
     isDemo: true,
     eventDate: SHOWCASE_CONFIG.dateDisplay,
-    eventDateDay1: SHOWCASE_CONFIG.dateDisplay,
-    eventDateDay2: SHOWCASE_CONFIG.dateDisplay,
+    eventDateDay1: 'Jan 9, 2027',
+    eventDateDay2: 'Jan 10, 2027',
     eventTime: SHOWCASE_CONFIG.timeDisplay,
     venue: SHOWCASE_CONFIG.venueDisplay,
     meet_link: settings.meet_link || '',
   }
 }
 
-/**
- * Public aggregate stats (total registered — NO cap, Day 1 & Day 2 counts, clan breakdown).
- * Never falls back to demo mode when VITE_SHEETS_WEBAPP_URL is set and fails.
- */
+/** Public aggregate stats (total registered — NO cap, Jan 9 & Jan 10 counts, booked slots, clan breakdown). */
 export async function fetchShowcaseStats() {
   if (!SHEETS_URL) return computeDemoStats()
 
@@ -192,16 +217,16 @@ export async function fetchShowcaseStats() {
     bookedSlots: normalizeBookedSlots(data?.booked_slots),
     registrationOpen: Boolean(data?.registration_open ?? true),
     isDemo: false,
-    eventDate: data?.event_date_day1 || SHOWCASE_CONFIG.dateDisplay,
-    eventDateDay1: data?.event_date_day1 || SHOWCASE_CONFIG.dateDisplay,
-    eventDateDay2: data?.event_date_day2 || SHOWCASE_CONFIG.dateDisplay,
+    eventDate: SHOWCASE_CONFIG.dateDisplay,
+    eventDateDay1: data?.event_date_day1 || 'Jan 9, 2027',
+    eventDateDay2: data?.event_date_day2 || 'Jan 10, 2027',
     eventTime: SHOWCASE_CONFIG.timeDisplay,
     venue: data?.venue || SHOWCASE_CONFIG.venueDisplay,
     meet_link: data?.meet_link || '',
   }
 }
 
-/** Fetch live booked slot lists for Day 1 & Day 2 (zero PII exposed). */
+/** Fetch live booked slot lists for Jan 9 & Jan 10 (zero PII exposed). */
 export async function fetchBookedSlots() {
   if (!SHEETS_URL) {
     const demo = computeDemoStats()
@@ -219,85 +244,93 @@ export async function fetchBookedSlots() {
       supportsLiveSlots: true,
     }
   } catch (err) {
-    // Fallback cleanly if an older Code.gs deployment hasn't added action=slots yet
     const stats = await fetchShowcaseStats()
     return {
-      bookedSlots: stats.bookedSlots || { 'Day 1': [], 'Day 2': [] },
+      bookedSlots: stats.bookedSlots || {
+        [SHOWCASE_CONFIG.day1Label]: [],
+        [SHOWCASE_CONFIG.day2Label]: [],
+      },
       registrationOpen: stats.registrationOpen,
-      supportsLiveSlots: Boolean(stats.bookedSlots && ('Day 1' in stats.bookedSlots)),
+      supportsLiveSlots: true,
       warning: err?.message?.includes('Unknown action')
-        ? 'Redeploy Code.gs (New version) so booked slots lock live in Google Sheets.'
+        ? 'Redeploy Code.gs (New version) to sync live slots.'
         : '',
     }
   }
 }
 
-/**
- * Register a participant with their chosen Day 1 / Day 2 10-min slot (or auto-fallback if omitted).
- */
+/** Register a participant with simplified fields and chosen Jan 9 / Jan 10 10-min slot. */
 export async function submitShowcaseRegistration(form) {
   const sanitized = {
     name: String(form.name ?? '').trim(),
-    reg_no: String(form.reg_no ?? '').trim().toUpperCase(),
-    department: String(form.department ?? '').trim(),
-    year: String(form.year ?? '').trim(),
-    section: String(form.section ?? 'A').trim(),
     clan: String(form.clan ?? '').trim(),
-    email: String(form.email ?? '').trim().toLowerCase(),
     project_title: String(form.project_title ?? '').trim(),
-    category: String(form.category ?? '').trim(),
-    participation_type: form.participation_type === 'Team' ? 'Team' : 'Individual',
-    team_members: form.participation_type === 'Team' ? String(form.team_members ?? '').trim() : '',
-    description: String(form.description ?? '').trim(),
     tech_stack: String(form.tech_stack ?? '').trim(),
     project_link: String(form.project_link ?? '').trim(),
-    // Optional hook for future manual slot selection:
-    preferred_day: form.preferred_day || '',
-    preferred_slot: form.preferred_slot || '',
+    description: String(form.description ?? '').trim(),
+    preferred_day: form.preferred_day ? normalizeDayLabel(form.preferred_day) : '',
+    preferred_slot: String(form.preferred_slot ?? '').trim(),
   }
 
-  // Local preview mode ONLY when VITE_SHEETS_WEBAPP_URL is unset
   if (!SHEETS_URL) {
     const settings = readJson(DEMO_SETTINGS_KEY, { registration_open: true })
     if (settings.registration_open === false) {
       throw new Error('Project Showcase registrations are currently closed.')
     }
     const existing = readJson(DEMO_KEY, [])
-    if (existing.some((e) => e.reg_no === sanitized.reg_no)) {
-      const err = new Error('This Register No. is already registered in local preview.')
+    if (
+      existing.some(
+        (e) =>
+          String(e.name).trim().toLowerCase() === sanitized.name.toLowerCase() &&
+          String(e.clan).trim().toLowerCase() === sanitized.clan.toLowerCase() &&
+          String(e.project_title).trim().toLowerCase() === sanitized.project_title.toLowerCase()
+      )
+    ) {
+      const err = new Error('This project is already registered under your name. Open "My Pass" to view it.')
       err.code = 'DUPLICATE'
       throw err
     }
 
     let assigned = null
     if (sanitized.preferred_day && sanitized.preferred_slot) {
-      const chosenDay = sanitized.preferred_day === 'Day 2' ? 'Day 2' : 'Day 1'
+      const chosenDay = normalizeDayLabel(sanitized.preferred_day)
       const slotNum = parseSlotNumber(sanitized.preferred_slot)
+      if (slotNum < 1 || slotNum > SHOWCASE_CONFIG.maxSlotsPerDay) {
+        const err = new Error('Please choose a slot from Slot 01 to Slot 14.')
+        err.code = 'INVALID_SLOT'
+        throw err
+      }
       const chosenSlot = `Slot ${String(slotNum).padStart(2, '0')}`
       const taken = existing.some(
         (e) =>
-          ((e.day || (e.event_id === SHOWCASE_CONFIG.day2EventId ? 'Day 2' : 'Day 1')) === chosenDay) &&
+          normalizeDayLabel(e.day || e.event_id) === chosenDay &&
           String(e.slot).trim() === chosenSlot
       )
       if (taken) {
-        const err = new Error(`${chosenDay} · ${chosenSlot} is already booked. Pick another open slot.`)
+        const err = new Error(`${chosenDay} · ${chosenSlot} is already booked. Pick another slot.`)
         err.code = 'SLOT_TAKEN'
         throw err
       }
-      const { timeWindow, isExtended } = computeSlotTimeWindow(slotNum)
+      const { timeWindow } = computeSlotTimeWindow(slotNum)
       assigned = {
         day: chosenDay,
-        event_id: chosenDay === 'Day 2' ? SHOWCASE_CONFIG.day2EventId : SHOWCASE_CONFIG.day1EventId,
+        event_id: chosenDay === SHOWCASE_CONFIG.day2Label ? SHOWCASE_CONFIG.day2EventId : SHOWCASE_CONFIG.day1EventId,
         slotNum,
         slot: chosenSlot,
         time_window: timeWindow,
-        extended_slot: isExtended,
+        extended_slot: false,
       }
     } else {
-      const day1Count = existing.filter((e) => (e.day || (e.event_id === SHOWCASE_CONFIG.day2EventId ? 'Day 2' : 'Day 1')) === 'Day 1').length
-      const day2Count = existing.filter((e) => (e.day || (e.event_id === SHOWCASE_CONFIG.day2EventId ? 'Day 2' : 'Day 1')) === 'Day 2').length
-      assigned = assignDayAndSlot(day1Count, day2Count)
+      const d1Taken = existing.filter((e) => normalizeDayLabel(e.day || e.event_id) === SHOWCASE_CONFIG.day1Label).map((e) => e.slot)
+      const d2Taken = existing.filter((e) => normalizeDayLabel(e.day || e.event_id) === SHOWCASE_CONFIG.day2Label).map((e) => e.slot)
+      assigned = assignDayAndSlot(d1Taken, d2Taken)
+      if (!assigned) {
+        const err = new Error('All 28 slots across Jan 9 and Jan 10 are booked.')
+        err.code = 'FULL'
+        throw err
+      }
     }
+
     const serial = String(existing.length + 1).padStart(4, '0')
     const pass = normalizePass(
       {
@@ -330,28 +363,33 @@ export async function submitShowcaseRegistration(form) {
   return pass
 }
 
-/** Retrieve an existing pass by verifying BOTH Register No. & Email. */
-export async function lookupShowcasePass(regNo, email) {
-  const cleanReg = String(regNo ?? '').trim().toUpperCase()
-  const cleanEmail = String(email ?? '').trim().toLowerCase()
-  if (!cleanReg || !cleanEmail) {
-    throw new Error('Enter both your Register No. and Email.')
+/** Retrieve an existing pass by Name + (Pass ID or Clan). */
+export async function lookupShowcasePass({ name, clan = '', passId = '' }) {
+  const cleanName = String(name ?? '').trim()
+  const cleanClan = String(clan ?? '').trim()
+  const cleanPassId = String(passId ?? '').trim().toUpperCase()
+  if (!cleanName || (!cleanClan && !cleanPassId)) {
+    throw new Error('Enter your Name and select your Clan (or enter Pass ID).')
   }
 
   if (!SHEETS_URL) {
-    const found = readJson(DEMO_KEY, []).find(
-      (e) => e.reg_no === cleanReg && e.email === cleanEmail
-    )
+    const found = [...readJson(DEMO_KEY, [])].reverse().find((e) => {
+      const nameMatch = String(e.name ?? '').trim().toLowerCase() === cleanName.toLowerCase()
+      if (!nameMatch) return false
+      if (cleanPassId) return String(e.pass_id ?? '').trim().toUpperCase() === cleanPassId
+      return String(e.clan ?? '').trim().toLowerCase() === cleanClan.toLowerCase()
+    })
     if (!found) {
-      throw new Error('No preview pass found matching that Register No. and Email.')
+      throw new Error('No preview pass found matching that Name and Clan / Pass ID.')
     }
     return normalizePass(found, true)
   }
 
   const data = await postToSheets({
     action: 'lookup_pass',
-    reg_no: cleanReg,
-    email: cleanEmail,
+    name: cleanName,
+    clan: cleanClan,
+    pass_id: cleanPassId,
   })
   return normalizePass(data.pass, false)
 }
@@ -378,7 +416,7 @@ export async function verifyPublicPass(passId, token) {
       eventMeta: {
         venue: SHOWCASE_CONFIG.venueDisplay,
         meet_link: settings.meet_link || '',
-        eventDate: SHOWCASE_CONFIG.dateDisplay,
+        eventDate: pass.day === SHOWCASE_CONFIG.day2Label ? 'Jan 10, 2027' : 'Jan 9, 2027',
         eventTime: pass.time_window,
       },
     }
@@ -391,7 +429,7 @@ export async function verifyPublicPass(passId, token) {
     eventMeta: {
       venue: data?.event_meta?.venue || SHOWCASE_CONFIG.venueDisplay,
       meet_link: data?.event_meta?.meet_link || '',
-      eventDate: data?.event_meta?.eventDate || SHOWCASE_CONFIG.dateDisplay,
+      eventDate: pass.day === SHOWCASE_CONFIG.day2Label ? 'Jan 10, 2027' : 'Jan 9, 2027',
       eventTime: data?.event_meta?.eventTime || pass.time_window,
     },
   }
@@ -440,7 +478,6 @@ export function extractPassRefFromQr(raw) {
   const s = String(raw ?? '').trim()
   if (!s) return { pass_id: '', qr_token: '' }
 
-  // 1) New URL QR: https://.../showcase/pass/LUM-2027-0001?t=uuid
   if (s.includes('/showcase/pass/')) {
     try {
       const u = new URL(s.startsWith('http') ? s : `https://local.invalid${s.startsWith('/') ? '' : '/'}${s}`)
@@ -452,7 +489,6 @@ export function extractPassRefFromQr(raw) {
     } catch {}
   }
 
-  // 2) Legacy JSON QR fallback
   if (s.startsWith('{')) {
     try {
       const parsed = JSON.parse(s)
@@ -463,7 +499,6 @@ export function extractPassRefFromQr(raw) {
     } catch {}
   }
 
-  // 3) Plain Pass ID vs raw UUID token
   if (/^LUM-\d{4}-\d+$/i.test(s)) return { pass_id: s.toUpperCase(), qr_token: '' }
   return { pass_id: '', qr_token: s }
 }
@@ -507,7 +542,7 @@ export async function adminCheckInPass(pin, rawQrOrToken, markedBy = 'Organiser'
         : `Attendance marked at ${nowStr}!`,
       name: row.name,
       pass_id: row.pass_id,
-      day: row.day || 'Day 1',
+      day: normalizeDayLabel(row.day || row.event_id),
       slot: row.slot,
       time_window: row.time_window,
       checked_in_at: already ? row.checked_in_at : nowStr,
@@ -530,10 +565,7 @@ export function subscribeShowcaseStats(onUpdate) {
   return () => window.clearInterval(id)
 }
 
-/**
- * Build a REAL scannable URL QR payload so ANY phone camera / Google Lens
- * opens the interactive 3D Pass Verification Page directly!
- */
+/** Build a real scannable URL QR payload opening the interactive 3D Pass Verification Page. */
 export function buildQrPayload(pass) {
   const origin =
     typeof window !== 'undefined' && window.location?.origin

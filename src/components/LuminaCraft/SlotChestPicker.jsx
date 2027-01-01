@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 import {
   SHOWCASE_CONFIG,
   formatMinutes12h,
+  normalizeDayLabel,
   parseSlotNumber,
 } from './showcaseConfig'
 
@@ -49,23 +50,18 @@ function compactRange(slotNum) {
 }
 
 function buildDaySlots(bookedList) {
-  const bookedSet = new Set(bookedList)
-  const baseCount = SHOWCASE_CONFIG.softSlotsPerDay || 20
-  let maxBooked = 0
-  bookedList.forEach((lbl) => {
-    const n = parseSlotNumber(lbl)
-    if (n > maxBooked) maxBooked = n
-  })
-  let openInsideBase = 0
-  for (let i = 1; i <= baseCount; i++) {
-    if (!bookedSet.has(`Slot ${String(i).padStart(2, '0')}`)) openInsideBase++
-  }
-  const totalSlots =
-    openInsideBase === 0
-      ? Math.max(baseCount, maxBooked) + 4
-      : Math.max(baseCount, maxBooked)
+  const cap = SHOWCASE_CONFIG.maxSlotsPerDay || 14 // STRICTLY 14 slots per day (7:10–9:30 PM)
+  const bookedSet = new Set(
+    (bookedList || [])
+      .map((lbl) => {
+        const m = String(lbl ?? '').match(/\d+/)
+        return m ? parseInt(m[0], 10) : 0
+      })
+      .filter((n) => n >= 1 && n <= cap)
+      .map((n) => `Slot ${String(n).padStart(2, '0')}`)
+  )
   const list = []
-  for (let i = 1; i <= totalSlots; i++) {
+  for (let i = 1; i <= cap; i++) {
     const label = `Slot ${String(i).padStart(2, '0')}`
     list.push({
       num: i,
@@ -89,13 +85,15 @@ const SlotChestPicker = ({
   loading,
   warning,
   onSelect,
-  onRefresh,
 }) => {
-  const [activeDay, setActiveDay] = useState(selectedDay || 'Day 1')
+  const day1Key = SHOWCASE_CONFIG.day1Label // 'Jan 9'
+  const day2Key = SHOWCASE_CONFIG.day2Label // 'Jan 10'
+  const normSelectedDay = selectedDay ? normalizeDayLabel(selectedDay) : ''
+  const [activeDay, setActiveDay] = useState(normSelectedDay || day1Key)
 
-  const day1 = useMemo(() => buildDaySlots(bookedSlots?.['Day 1'] || []), [bookedSlots])
-  const day2 = useMemo(() => buildDaySlots(bookedSlots?.['Day 2'] || []), [bookedSlots])
-  const current = activeDay === 'Day 2' ? day2 : day1
+  const day1 = useMemo(() => buildDaySlots(bookedSlots?.[day1Key] || []), [bookedSlots, day1Key])
+  const day2 = useMemo(() => buildDaySlots(bookedSlots?.[day2Key] || []), [bookedSlots, day2Key])
+  const current = activeDay === day2Key ? day2 : day1
 
   const selectedTime = useMemo(() => {
     if (!selectedSlot) return ''
@@ -114,20 +112,20 @@ const SlotChestPicker = ({
         boxShadow: 'inset 0 0 0 2px rgba(0,0,0,0.28)',
       }}
     >
-      {/* Day 1 / Day 2 Tabs + Compact Refresh */}
-      <div className="flex items-stretch gap-2">
+      {/* Jan 9 / Jan 10 Tabs (auto-synced — no manual button!) */}
+      <div className="grid grid-cols-2 gap-2">
         {[
-          { key: 'Day 1', info: day1 },
-          { key: 'Day 2', info: day2 },
+          { key: day1Key, info: day1 },
+          { key: day2Key, info: day2 },
         ].map(({ key, info }) => {
           const active = activeDay === key
-          const hasPickHere = selectedDay === key && Boolean(selectedSlot)
+          const hasPickHere = normSelectedDay === key && Boolean(selectedSlot)
           return (
             <button
               key={key}
               type="button"
               onClick={() => setActiveDay(key)}
-              className="flex-1 py-2 px-2.5 text-left"
+              className="py-2 px-2.5 text-left"
               style={{
                 backgroundColor: active ? '#f5ead4' : '#261812',
                 color: active ? '#3a1d2d' : '#e6d3bf',
@@ -162,48 +160,44 @@ const SlotChestPicker = ({
                 className="text-[10px] font-bold mt-1 leading-none"
                 style={{ ...monoStyle, opacity: active ? 0.85 : 0.78 }}
               >
-                {info.openCount} open
+                {info.openCount > 0 ? `${info.openCount} / ${SHOWCASE_CONFIG.maxSlotsPerDay || 14} open` : 'Full'}
               </p>
             </button>
           )
         })}
-
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={loading}
-          title="Refresh booked slots"
-          aria-label="Refresh booked slots"
-          className="px-2.5 text-[8px] uppercase font-bold whitespace-nowrap"
-          style={{
-            backgroundColor: '#5a3b2a',
-            color: '#fff1db',
-            borderWidth: '3px',
-            borderStyle: 'solid',
-            borderTopColor: '#a5795e',
-            borderLeftColor: '#a5795e',
-            borderRightColor: '#23150e',
-            borderBottomColor: '#23150e',
-            opacity: loading ? 0.65 : 1,
-          }}
-        >
-          {loading ? '...' : 'Sync'}
-        </button>
       </div>
 
-      {/* Crisp Spaced Legend */}
+      {/* Crisp Spaced Legend + Subtle Live Auto-Sync Dot */}
       <div
-        className="flex flex-wrap items-center text-[10px] font-bold"
-        style={{ ...monoStyle, gap: '10px 16px', color: '#f3e3d3' }}
+        className="flex flex-wrap items-center justify-between text-[10px] font-bold"
+        style={{ ...monoStyle, gap: '8px 14px', color: '#f3e3d3' }}
       >
-        <span className="inline-flex items-center" style={{ gap: 6 }}>
-          <PixelIcon kind="open" /> Open
-        </span>
-        <span className="inline-flex items-center" style={{ gap: 6 }}>
-          <PixelIcon kind="selected" /> Selected
-        </span>
-        <span className="inline-flex items-center" style={{ gap: 6 }}>
-          <PixelIcon kind="booked" /> Booked
+        <div className="flex flex-wrap items-center" style={{ gap: '8px 14px' }}>
+          <span className="inline-flex items-center" style={{ gap: 6 }}>
+            <PixelIcon kind="open" /> Open
+          </span>
+          <span className="inline-flex items-center" style={{ gap: 6 }}>
+            <PixelIcon kind="selected" /> Selected
+          </span>
+          <span className="inline-flex items-center" style={{ gap: 6 }}>
+            <PixelIcon kind="booked" /> Booked
+          </span>
+        </div>
+        <span
+          className="inline-flex items-center uppercase"
+          aria-live="polite"
+          style={{ gap: 5, fontSize: 9, color: loading ? '#fde68a' : '#86efac' }}
+        >
+          <span
+            aria-hidden="true"
+            style={{
+              width: 7,
+              height: 7,
+              display: 'inline-block',
+              backgroundColor: loading ? '#facc15' : '#22c55e',
+            }}
+          />
+          {loading ? 'Updating' : 'Live'}
         </span>
       </div>
 
@@ -221,7 +215,7 @@ const SlotChestPicker = ({
         </p>
       )}
 
-      {/* Recessed Minecraft Inventory Grid (2 cols phone · 4 tablet · 5×4 desktop) */}
+      {/* Recessed Minecraft Slot Grid (14 slots: 7:10–9:30 PM, 2 cols phone · 4 tablet · 5 desktop) */}
       <div
         className="p-2"
         style={{
@@ -232,7 +226,7 @@ const SlotChestPicker = ({
       >
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2">
           {current.list.map((slot) => {
-            const isSelected = selectedDay === activeDay && selectedSlot === slot.label
+            const isSelected = normSelectedDay === activeDay && selectedSlot === slot.label
             const isBooked = slot.booked
 
             const tileStyle = isBooked
@@ -332,7 +326,7 @@ const SlotChestPicker = ({
           color: selectedSlot ? '#d1fae5' : '#f3dfcb',
         }}
       >
-        {selectedSlot ? `${selectedDay} · ${selectedSlot} · ${selectedTime}` : 'Select a slot above'}
+        {selectedSlot ? `${normSelectedDay} · ${selectedSlot} · ${selectedTime}` : 'Select a slot above'}
       </div>
     </section>
   )

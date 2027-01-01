@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CLAN_LIST, getClanTheme } from '../components/LuminaCraft/showcaseConfig'
+import { CLAN_LIST, SHOWCASE_CONFIG, getClanTheme, normalizeDayLabel } from '../components/LuminaCraft/showcaseConfig'
 import {
   adminCheckInPass,
   adminFetchAll,
@@ -171,9 +171,10 @@ const ShowcaseAdminPage = () => {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return rows.filter((r) => {
-      if (dayFilter !== 'ALL' && r.day !== dayFilter) return false
+      const rDay = normalizeDayLabel(r.day || r.event_id)
+      if (dayFilter !== 'ALL' && rDay !== dayFilter) return false
       if (!q) return true
-      return [r.name, r.reg_no, r.pass_id, r.clan, r.project_title, r.category, r.slot, r.time_window]
+      return [r.name, r.reg_no, r.pass_id, r.clan, r.project_title, r.tech_stack, r.slot, r.time_window]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
@@ -181,8 +182,8 @@ const ShowcaseAdminPage = () => {
     })
   }, [rows, search, dayFilter])
 
-  const day1Count = rows.filter((r) => r.day !== 'Day 2').length
-  const day2Count = rows.filter((r) => r.day === 'Day 2').length
+  const day1Count = rows.filter((r) => normalizeDayLabel(r.day || r.event_id) === SHOWCASE_CONFIG.day1Label).length
+  const day2Count = rows.filter((r) => normalizeDayLabel(r.day || r.event_id) === SHOWCASE_CONFIG.day2Label).length
   const checkedInCount = rows.filter((r) => r.checked_in).length
 
   if (!unlocked) {
@@ -287,11 +288,11 @@ const ShowcaseAdminPage = () => {
           <p className="text-xl mt-2">{rows.length}</p>
         </div>
         <div className="bg-[#1b1429] border-3 border-[#93c5fd] p-4">
-          <p className="text-[8px] text-[#bfdbfe] uppercase">Day 1</p>
+          <p className="text-[8px] text-[#bfdbfe] uppercase">{SHOWCASE_CONFIG.day1Label}</p>
           <p className="text-xl mt-2">{day1Count}</p>
         </div>
         <div className="bg-[#1b1429] border-3 border-[#c4b5fd] p-4">
-          <p className="text-[8px] text-[#ddd6fe] uppercase">Day 2</p>
+          <p className="text-[8px] text-[#ddd6fe] uppercase">{SHOWCASE_CONFIG.day2Label}</p>
           <p className="text-xl mt-2">{day2Count}</p>
         </div>
         <div className="bg-[#1b1429] border-3 border-[#45c97a] p-4">
@@ -366,7 +367,7 @@ const ShowcaseAdminPage = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <h2 className="text-xs uppercase text-white">Registrations ({filtered.length})</h2>
-            {['ALL', 'Day 1', 'Day 2'].map((d) => (
+            {['ALL', SHOWCASE_CONFIG.day1Label, SHOWCASE_CONFIG.day2Label].map((d) => (
               <button
                 key={d}
                 type="button"
@@ -394,7 +395,7 @@ const ShowcaseAdminPage = () => {
             <thead className="border-b-2 border-white/20 text-[#f5a9c4]">
               <tr>
                 <th className="py-2 pr-4">Pass ID</th>
-                <th className="py-2 pr-4">Day / Slot</th>
+                <th className="py-2 pr-4">Date / Slot</th>
                 <th className="py-2 pr-4">10-Min Time</th>
                 <th className="py-2 pr-4">Name</th>
                 <th className="py-2 pr-4">Clan</th>
@@ -411,12 +412,12 @@ const ShowcaseAdminPage = () => {
                 filtered.map((r) => (
                   <tr key={r.pass_id || r.id}>
                     <td className="py-2.5 pr-4 font-bold text-[#ffd166] whitespace-nowrap">{r.pass_id}</td>
-                    <td className="py-2.5 pr-4 whitespace-nowrap">{r.day} · {r.slot}</td>
+                    <td className="py-2.5 pr-4 whitespace-nowrap">{normalizeDayLabel(r.day || r.event_id)} · {r.slot}</td>
                     <td className="py-2.5 pr-4 whitespace-nowrap">
                       {r.time_window}
                       {r.extended_slot && <span className="ml-1.5 text-[10px] text-[#ffe599]">(Extra)</span>}
                     </td>
-                    <td className="py-2.5 pr-4 font-bold">{r.name} ({r.reg_no})</td>
+                    <td className="py-2.5 pr-4 font-bold">{r.name}{r.reg_no ? ` (${r.reg_no})` : ''}</td>
                     <td className="py-2.5 pr-4">{r.clan}</td>
                     <td className="py-2.5 pr-4">{r.project_title}</td>
                     <td className="py-2.5 pr-4 whitespace-nowrap">

@@ -83,7 +83,7 @@ const ShowcaseMonumentPage = () => {
             {stats.total} {stats.total === 1 ? 'Creator' : 'Creators'} Joined
           </h1>
           <p className="text-xs sm:text-sm font-bold text-[#ffe5a0] mt-1" style={mono}>
-            {stageLabel} · Day 1: {stats.day1} · Day 2: {stats.day2}
+            {stageLabel} · Jan 9: {stats.day1} · Jan 10: {stats.day2}
           </p>
         </div>
 

@@ -1,24 +1,23 @@
-# Google Sheets Setup (5 Steps — Free, No Database Needed)
+# Google Sheets Update & Setup Guide
 
-1. **Create a new Google Sheet** (e.g., `Lumina Project Showcase 2027`).
-2. Click **Extensions → Apps Script**, delete the sample code, paste the entire contents of [Code.gs](./Code.gs), and click **Save**.
-3. Open **Project Settings (gear icon) → Script Properties → Add script property**:
-   - **Property:** `ORGANISER_PIN`
-   - **Value:** any secret PIN you choose (e.g., `482910`)
-4. Click **Deploy → New deployment**:
-   - Type: **Web app**
-   - Execute as: **Me**
-   - Who has access: **Anyone**
-   - Click **Deploy**, authorize once, and copy the Web app URL ending in `/exec`.
-5. Add that URL to your project's `.env` file (and Vercel Environment Variables when hosting):
-   ```env
-   VITE_SHEETS_WEBAPP_URL=https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec
-   ```
-   Restart `npm run dev` (or redeploy).
+## Already Deployed? Update in 3 Clicks (Same URL!)
+1. Open your Google Sheet → **Extensions → Apps Script** (use Incognito if signed into multiple Google accounts).
+2. Replace `Code.gs` with the full contents of [Code.gs](./Code.gs) and click **Save**.
+3. Click **Deploy → Manage deployments → Edit (pencil icon) → Version: `New version` → Deploy**.
 
-## Automatic Tabs Created on First Request
-- **Registrations** — every entry with `Day`, `Slot`, `10-min Time Window` (`7:00 PM – 10:00 PM` base, extended past 10 PM automatically when >18 per day), `Extended Slot`, `QR Token`, `Checked In`, and `Checked In At`.
-- **Attendance** — every organizer QR scan appends a **new row with IST timestamp** (`ATTENDED` or `DUPLICATE_SCAN`).
-- **Settings** — edit `venue` (`Google Meet`), `meet_link`, `event_date_day1`, `event_date_day2`, or `registration_open` directly inside the sheet anytime!
+Your existing `VITE_SHEETS_WEBAPP_URL` in `.env` stays **exactly the same**.
 
-To export as Excel anytime: **File → Download → Microsoft Excel (`.xlsx`)** (or click **Export CSV** inside `/showcase/admin`).
+> **Tip for existing `Settings` tab:** If your sheet already has an old `Settings` tab with `slot_start_hour = 19` and `base_window_minutes = 180`, update those rows to:
+> - `event_date_day1`: `Jan 9, 2027`
+> - `event_date_day2`: `Jan 10, 2027`
+> - `slot_start_hour`: `19`
+> - `slot_start_minute`: `10`
+> - `slot_minutes`: `10`
+> - `base_window_minutes`: `140`
+> - `soft_day_batch`: `14`
+
+## Schedule & Simplified Fields
+- **Dates:** `Jan 9` and `Jan 10` (existing `Day 1` / `Day 2` rows are read automatically as `Jan 9` / `Jan 10`).
+- **Timing:** `07:10 PM – 09:30 PM IST`, **10 min per slot** (**strictly 14 slots per day = 28 max** across `Jan 9` and `Jan 10`).
+- **Required fields:** `Name`, `Clan`, `Project Name`, `Tech Stack`, and selected `Date + Slot`. `Project Link` and `Description` are optional.
+- **Tabs:** `Registrations`, `Attendance` (timestamped log row per scan), and `Settings`.

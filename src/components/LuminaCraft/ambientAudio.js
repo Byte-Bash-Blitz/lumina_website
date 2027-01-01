@@ -11,6 +11,7 @@ export class AmbientAudio {
     this.ctx = null
     this.masterGain = null
     this.muted = false
+    this.ducked = false
     this.started = false
     this.chimeTimer = null
   }
@@ -41,8 +42,19 @@ export class AmbientAudio {
 
   setMuted(muted) {
     this.muted = muted
+    this._syncGain()
+  }
+
+  /** Gently lower ambient breeze & chimes while voice instructions play. */
+  setDucked(ducked) {
+    this.ducked = Boolean(ducked)
+    this._syncGain()
+  }
+
+  _syncGain() {
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.32, this.ctx.currentTime, 0.08)
+      const target = this.muted ? 0 : this.ducked ? 0.06 : 0.32
+      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08)
     }
   }
 

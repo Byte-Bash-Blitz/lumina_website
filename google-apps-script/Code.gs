@@ -1,23 +1,22 @@
 /**
  * LUMINA — Project Showcase Registration & Attendance Backend (Google Sheets)
  * ---------------------------------------------------------------------------
+ * Dates: Jan 9 & Jan 10, 2027 · 7:10 PM – 9:30 PM IST (14 × 10-min slots/day)
+ *
  * Paste this entire file into: Google Sheet -> Extensions -> Apps Script
- *
- * One-time Script Property (Project Settings -> Script Properties):
- *   Key:   ORGANISER_PIN
- *   Value: choose your secret PIN (e.g. 482910)
- *
- * Deploy -> New deployment -> Web app:
- *   Execute as: Me
- *   Who has access: Anyone
- *
- * Copy the Web app URL ending in /exec into your site's .env as:
- *   VITE_SHEETS_WEBAPP_URL=https://script.google.com/macros/s/XXXX/exec
+ * Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy
+ * (First-time setup only: Script Property ORGANISER_PIN, Execute as: Me, Access: Anyone)
  */
 
 const SHEET_REGS = 'Registrations'
 const SHEET_ATTENDANCE = 'Attendance'
 const SHEET_SETTINGS = 'Settings'
+
+const DAY1_LABEL = 'Jan 9'
+const DAY2_LABEL = 'Jan 10'
+const MAX_SLOTS_PER_DAY = 14 // Strictly 14 slots on Jan 9 and 14 slots on Jan 10 (28 max)
+const SLOT_START_MINUTES = 19 * 60 + 10 // 7:10 PM IST
+const SLOT_DURATION_MINUTES = 10        // 10 min per slot -> Slot 14 ends at 9:30 PM IST
 
 const REG_HEADERS = [
   'Timestamp',
@@ -61,14 +60,15 @@ const ATTENDANCE_HEADERS = [
 
 const DEFAULT_SETTINGS = [
   ['registration_open', 'TRUE'],
-  ['event_date_day1', 'TBA · Day 1'],
-  ['event_date_day2', 'TBA · Day 2'],
+  ['event_date_day1', 'Jan 9, 2027'],
+  ['event_date_day2', 'Jan 10, 2027'],
   ['venue', 'Google Meet'],
   ['meet_link', ''],
-  ['slot_start_hour', '19'],      // 7:00 PM IST
-  ['slot_minutes', '10'],         // 10 mins per participant
-  ['base_window_minutes', '180'], // 7:00 PM - 10:00 PM base window (18 slots)
-  ['soft_day_batch', '20'],       // First 20 Day 1, next 20 Day 2, 41+ split evenly Day 1 & Day 2
+  ['slot_start_hour', '19'],       // 7:10 PM IST (19:10)
+  ['slot_start_minute', '10'],     // 10 mins past 7 PM
+  ['slot_minutes', '10'],          // 10 mins per participant
+  ['base_window_minutes', '140'],  // 7:10 PM – 9:30 PM IST (14 slots)
+  ['soft_day_batch', '14'],        // 14 slots per day (Jan 9 & Jan 10)
   ['year_prefix', '2027'],
 ]
 
@@ -80,6 +80,14 @@ function jsonOut(obj) {
 
 function getSpreadsheet() {
   return SpreadsheetApp.getActiveSpreadsheet()
+}
+
+function normalizeDay(raw) {
+  const s = String(raw || '').trim().toLowerCase()
+  if (s === 'day 2' || s === 'jan 10' || s.indexOf('jan 10') !== -1 || s.indexOf('day2') !== -1) {
+    return DAY2_LABEL
+  }
+  return DAY1_LABEL
 }
 
 function ensureSheet(name, headers, seedRows) {
@@ -150,52 +158,48 @@ function formatMinutes12h(totalMins) {
   return ('0' + h12).slice(-2) + ':' + ('0' + m).slice(-2) + ' ' + ampm
 }
 
-function computeTimeWindow(slotNum, settings) {
-  const startMins = Number(settings.slot_start_hour || 19) * 60
-  const dur = Number(settings.slot_minutes || 10)
-  const baseCount = Math.floor(Number(settings.base_window_minutes || 180) / dur)
-  const s = startMins + (slotNum - 1) * dur
-  const e = s + dur
+function computeTimeWindow(slotNum) {
+  const s = SLOT_START_MINUTES + (Math.max(1, slotNum) - 1) * SLOT_DURATION_MINUTES
+  const e = s + SLOT_DURATION_MINUTES
   return {
     timeWindow: formatMinutes12h(s) + ' – ' + formatMinutes12h(e) + ' IST',
-    isExtended: slotNum > baseCount,
+    isExtended: false,
   }
 }
 
-function assignDayAndSlot(day1Count, day2Count, settings) {
-  const batch = Number(settings.soft_day_batch || 20)
-  let day = 'Day 1'
-  let slotNum = day1Count + 1
-  if (day1Count < batch) {
-    day = 'Day 1'
-    slotNum = day1Count + 1
-  } else if (day2Count < batch) {
-    day = 'Day 2'
-    slotNum = day2Count + 1
-  } else if (day1Count <= day2Count) {
-    // 41+ split evenly across Day 1 and Day 2 (never create Day 3!)
-    day = 'Day 1'
-    slotNum = day1Count + 1
-  } else {
-    day = 'Day 2'
-    slotNum = day2Count + 1
+function parseSlotNum(slotLabel) {
+  const m = String(slotLabel || '').match(/\d+/)
+  return m ? Math.max(1, parseInt(m[0], 10)) : 0
+}
+
+function assignDayAndSlot(bookedMap) {
+  const days = [DAY1_LABEL, DAY2_LABEL]
+  for (let d = 0; d < days.length; d++) {
+    const day = days[d]
+    for (let i = 1; i <= MAX_SLOTS_PER_DAY; i++) {
+      const slot = 'Slot ' + ('0' + i).slice(-2)
+      if (!bookedMap[day][slot]) {
+        const tw = computeTimeWindow(i)
+        return {
+          day: day,
+          slotNum: i,
+          slot: slot,
+          timeWindow: tw.timeWindow,
+          isExtended: false,
+        }
+      }
+    }
   }
-  const tw = computeTimeWindow(slotNum, settings)
-  return {
-    day: day,
-    slotNum: slotNum,
-    slot: 'Slot ' + ('0' + slotNum).slice(-2),
-    timeWindow: tw.timeWindow,
-    isExtended: tw.isExtended,
-  }
+  return null
 }
 
 function rowToObject(row, includePrivate) {
+  const dayLabel = normalizeDay(row[2])
   const base = {
     created_at: row[0],
     pass_id: String(row[1] || ''),
-    day: String(row[2] || 'Day 1'),
-    event_id: String(row[2] || 'Day 1') === 'Day 2' ? 'project_showcase_community_2025_day2' : 'project_showcase_community_2025',
+    day: dayLabel,
+    event_id: dayLabel === DAY2_LABEL ? 'project_showcase_community_2025_day2' : 'project_showcase_community_2025',
     slot: String(row[3] || ''),
     time_window: String(row[4] || ''),
     extended_slot: String(row[5] || '') === 'YES',
@@ -224,19 +228,20 @@ function rowToObject(row, includePrivate) {
 
 function collectBookedSlots(regsSheet) {
   const rows = regsSheet.getDataRange().getValues()
-  const booked = { 'Day 1': [], 'Day 2': [] }
+  const booked = {}
+  booked[DAY1_LABEL] = []
+  booked[DAY2_LABEL] = []
   for (let i = 1; i < rows.length; i++) {
     if (!rows[i][1]) continue
-    const day = String(rows[i][2] || 'Day 1') === 'Day 2' ? 'Day 2' : 'Day 1'
+    const dayKey = normalizeDay(rows[i][2])
     const slot = String(rows[i][3] || '').trim()
-    if (slot) booked[day].push(slot)
+    const num = parseSlotNum(slot)
+    if (num >= 1 && num <= MAX_SLOTS_PER_DAY) {
+      const normSlot = 'Slot ' + ('0' + num).slice(-2)
+      if (booked[dayKey].indexOf(normSlot) === -1) booked[dayKey].push(normSlot)
+    }
   }
   return booked
-}
-
-function parseSlotNum(slotLabel) {
-  const m = String(slotLabel || '').match(/\d+/)
-  return m ? Math.max(1, parseInt(m[0], 10)) : 0
 }
 
 function computeStats(regsSheet, settings) {
@@ -245,17 +250,23 @@ function computeStats(regsSheet, settings) {
   let day1 = 0
   let day2 = 0
   let attended = 0
-  const bookedSlots = { 'Day 1': [], 'Day 2': [] }
+  const bookedSlots = {}
+  bookedSlots[DAY1_LABEL] = []
+  bookedSlots[DAY2_LABEL] = []
   const clans = { Lumina: 0, Aura7f: 0, Belmonts: 0, 'Shadastria Adepti': 0 }
 
   for (let i = 1; i < rows.length; i++) {
     if (!rows[i][1]) continue
     total++
-    const dayKey = String(rows[i][2]) === 'Day 2' ? 'Day 2' : 'Day 1'
-    if (dayKey === 'Day 2') day2++
+    const dayKey = normalizeDay(rows[i][2])
+    if (dayKey === DAY2_LABEL) day2++
     else day1++
     const slotLbl = String(rows[i][3] || '').trim()
-    if (slotLbl) bookedSlots[dayKey].push(slotLbl)
+    const num = parseSlotNum(slotLbl)
+    if (num >= 1 && num <= MAX_SLOTS_PER_DAY) {
+      const normSlot = 'Slot ' + ('0' + num).slice(-2)
+      if (bookedSlots[dayKey].indexOf(normSlot) === -1) bookedSlots[dayKey].push(normSlot)
+    }
     if (String(rows[i][21]).toUpperCase() === 'YES') attended++
     const clan = String(rows[i][11] || '').trim()
     if (clans.hasOwnProperty(clan)) clans[clan]++
@@ -270,8 +281,8 @@ function computeStats(regsSheet, settings) {
     clans: clans,
     booked_slots: bookedSlots,
     registration_open: String(settings.registration_open).toUpperCase() !== 'FALSE',
-    event_date_day1: settings.event_date_day1 || 'TBA · Day 1',
-    event_date_day2: settings.event_date_day2 || 'TBA · Day 2',
+    event_date_day1: 'Jan 9, 2027',
+    event_date_day2: 'Jan 10, 2027',
     venue: settings.venue || 'Google Meet',
     meet_link: settings.meet_link || '',
   }
@@ -294,7 +305,7 @@ function doGet(e) {
       registration_open: String(settings.registration_open).toUpperCase() !== 'FALSE',
       venue: settings.venue || 'Google Meet',
       slot_minutes: Number(settings.slot_minutes || 10),
-      soft_day_batch: Number(settings.soft_day_batch || 20),
+      soft_day_batch: Number(settings.soft_day_batch || 14),
     })
   }
 
@@ -313,8 +324,8 @@ function doGet(e) {
           event_meta: {
             venue: settings.venue || 'Google Meet',
             meet_link: settings.meet_link || '',
-            eventDate: pass.day === 'Day 2' ? settings.event_date_day2 : settings.event_date_day1,
-            eventTime: pass.time_window || '07:00 PM – 10:00 PM IST',
+            eventDate: pass.day === DAY2_LABEL ? 'Jan 10, 2027' : 'Jan 9, 2027',
+            eventTime: pass.time_window || '07:10 PM – 09:30 PM IST',
           },
         })
       }
@@ -346,33 +357,61 @@ function doPost(e) {
         return jsonOut({ ok: false, code: 'CLOSED', error: 'Project Showcase registrations are currently closed.' })
       }
 
+      const name = String(body.name || '').trim()
+      const clan = String(body.clan || '').trim()
+      const projectTitle = String(body.project_title || '').trim()
+      const techStack = String(body.tech_stack || '').trim()
       const regNo = String(body.reg_no || '').trim().toUpperCase()
       const email = String(body.email || '').trim().toLowerCase()
-      const name = String(body.name || '').trim()
-      if (!name || !regNo || !email || !String(body.project_title || '').trim()) {
-        return jsonOut({ ok: false, error: 'Please complete all required fields.' })
+
+      if (!name || !clan || !projectTitle || !techStack) {
+        return jsonOut({ ok: false, error: 'Enter Name, Clan, Project Name, and Tech Stack.' })
       }
 
       const rows = sheets.regs.getDataRange().getValues()
-      let day1Count = 0
-      let day2Count = 0
       let count = 0
-      const bookedMap = { 'Day 1': {}, 'Day 2': {} }
+      let maxSerial = 0
+      const bookedMap = {}
+      bookedMap[DAY1_LABEL] = {}
+      bookedMap[DAY2_LABEL] = {}
+
       for (let i = 1; i < rows.length; i++) {
         if (!rows[i][1]) continue
         count++
-        if (String(rows[i][7]).trim().toUpperCase() === regNo) {
+        const serialMatch = String(rows[i][1] || '').match(/(\d+)$/)
+        if (serialMatch) {
+          const parsedSerial = parseInt(serialMatch[1], 10)
+          if (parsedSerial > maxSerial) maxSerial = parsedSerial
+        }
+        const existingReg = String(rows[i][7] || '').trim().toUpperCase()
+        const existingName = String(rows[i][6] || '').trim().toLowerCase()
+        const existingClan = String(rows[i][11] || '').trim().toLowerCase()
+        const existingTitle = String(rows[i][13] || '').trim().toLowerCase()
+
+        if (regNo && existingReg && existingReg === regNo) {
           return jsonOut({
             ok: false,
             code: 'DUPLICATE',
-            error: 'This Register No. is already registered. Open "My Pass" to view your pass.',
+            error: 'This Register No. is already registered. Open "My Pass" to view it.',
           })
         }
-        const existingDay = String(rows[i][2]) === 'Day 2' ? 'Day 2' : 'Day 1'
-        const existingSlot = String(rows[i][3] || '').trim()
-        if (existingDay === 'Day 2') day2Count++
-        else day1Count++
-        if (existingSlot) bookedMap[existingDay][existingSlot] = true
+        if (
+          existingName === name.toLowerCase() &&
+          existingClan === clan.toLowerCase() &&
+          existingTitle === projectTitle.toLowerCase()
+        ) {
+          return jsonOut({
+            ok: false,
+            code: 'DUPLICATE',
+            error: 'This project is already registered under your name. Open "My Pass" to view it.',
+          })
+        }
+
+        const existingDay = normalizeDay(rows[i][2])
+        const existingSlotNum = parseSlotNum(rows[i][3])
+        if (existingSlotNum >= 1 && existingSlotNum <= MAX_SLOTS_PER_DAY) {
+          bookedMap[existingDay]['Slot ' + ('0' + existingSlotNum).slice(-2)] = true
+        }
       }
 
       const prefDayRaw = String(body.preferred_day || '').trim()
@@ -380,31 +419,39 @@ function doPost(e) {
       let assigned = null
 
       if (prefDayRaw && prefSlotRaw) {
-        const chosenDay = prefDayRaw === 'Day 2' ? 'Day 2' : 'Day 1'
+        const chosenDay = normalizeDay(prefDayRaw)
         const slotNum = parseSlotNum(prefSlotRaw)
-        if (slotNum < 1) {
-          return jsonOut({ ok: false, error: 'Please pick a valid showcase slot.' })
+        if (slotNum < 1 || slotNum > MAX_SLOTS_PER_DAY) {
+          return jsonOut({ ok: false, error: 'Please select a slot between Slot 01 and Slot 14.' })
         }
         const chosenSlot = 'Slot ' + ('0' + slotNum).slice(-2)
         if (bookedMap[chosenDay][chosenSlot]) {
           return jsonOut({
             ok: false,
             code: 'SLOT_TAKEN',
-            error: chosenDay + ' · ' + chosenSlot + ' is already booked. Choose another open slot.',
+            error: chosenDay + ' · ' + chosenSlot + ' is already booked. Pick another slot.',
           })
         }
-        const tw = computeTimeWindow(slotNum, settings)
+        const tw = computeTimeWindow(slotNum)
         assigned = {
           day: chosenDay,
           slotNum: slotNum,
           slot: chosenSlot,
           timeWindow: tw.timeWindow,
-          isExtended: tw.isExtended,
+          isExtended: false,
         }
       } else {
-        assigned = assignDayAndSlot(day1Count, day2Count, settings)
+        assigned = assignDayAndSlot(bookedMap)
+        if (!assigned) {
+          return jsonOut({
+            ok: false,
+            code: 'FULL',
+            error: 'All 28 slots across Jan 9 and Jan 10 are booked.',
+          })
+        }
       }
-      const serial = ('0000' + (count + 1)).slice(-4)
+
+      const serial = ('0000' + (Math.max(maxSerial, count) + 1)).slice(-4)
       const passId = 'LUM-' + (settings.year_prefix || '2027') + '-' + serial
       const qrToken = Utilities.getUuid()
       const nowIso = new Date().toISOString()
@@ -420,14 +467,14 @@ function doPost(e) {
         regNo,
         String(body.department || '').trim(),
         String(body.year || '').trim(),
-        String(body.section || 'A').trim(),
-        String(body.clan || '').trim(),
+        String(body.section || '').trim(),
+        clan,
         email,
-        String(body.project_title || '').trim(),
+        projectTitle,
         String(body.category || '').trim(),
-        body.participation_type === 'Team' ? 'Team' : 'Individual',
-        body.participation_type === 'Team' ? String(body.team_members || '').trim() : '',
-        String(body.tech_stack || '').trim(),
+        String(body.participation_type || '').trim(),
+        String(body.team_members || '').trim(),
+        techStack,
         String(body.description || '').trim(),
         String(body.project_link || '').trim(),
         qrToken,
@@ -437,30 +484,40 @@ function doPost(e) {
       sheets.regs.appendRow(row)
 
       const pass = rowToObject(row, true)
-      pass.event_date = assigned.day === 'Day 2' ? settings.event_date_day2 : settings.event_date_day1
+      pass.event_date = assigned.day === DAY2_LABEL ? 'Jan 10, 2027' : 'Jan 9, 2027'
       pass.venue = settings.venue || 'Google Meet'
       pass.meet_link = settings.meet_link || ''
       return jsonOut({ ok: true, pass: pass })
     }
 
     if (action === 'lookup_pass') {
-      const regNo = String(body.reg_no || '').trim().toUpperCase()
-      const email = String(body.email || '').trim().toLowerCase()
-      if (!regNo || !email) return jsonOut({ ok: false, error: 'Enter both Register No. and Email.' })
+      const nameQ = String(body.name || '').trim().toLowerCase()
+      const clanQ = String(body.clan || '').trim().toLowerCase()
+      const passIdQ = String(body.pass_id || '').trim().toUpperCase()
+      const regNoQ = String(body.reg_no || '').trim().toUpperCase()
+      const emailQ = String(body.email || '').trim().toLowerCase()
 
       const rows = sheets.regs.getDataRange().getValues()
-      for (let i = 1; i < rows.length; i++) {
-        if (
-          String(rows[i][7]).trim().toUpperCase() === regNo &&
-          String(rows[i][12]).trim().toLowerCase() === email
-        ) {
+      for (let i = rows.length - 1; i >= 1; i--) {
+        if (!rows[i][1]) continue
+        const rPassId = String(rows[i][1] || '').trim().toUpperCase()
+        const rName = String(rows[i][6] || '').trim().toLowerCase()
+        const rReg = String(rows[i][7] || '').trim().toUpperCase()
+        const rClan = String(rows[i][11] || '').trim().toLowerCase()
+        const rEmail = String(rows[i][12] || '').trim().toLowerCase()
+
+        const matchPass = passIdQ && nameQ && rPassId === passIdQ && rName === nameQ
+        const matchNameClan = !passIdQ && nameQ && clanQ && rName === nameQ && rClan === clanQ
+        const matchLegacy = regNoQ && emailQ && rReg === regNoQ && rEmail === emailQ
+
+        if (matchPass || matchNameClan || matchLegacy) {
           const pass = rowToObject(rows[i], true)
           pass.venue = settings.venue || 'Google Meet'
           pass.meet_link = settings.meet_link || ''
           return jsonOut({ ok: true, pass: pass })
         }
       }
-      return jsonOut({ ok: false, error: 'No matching registration found for that Register No. and Email.' })
+      return jsonOut({ ok: false, error: 'No matching pass found. Check your Name and Clan / Pass ID.' })
     }
 
     if (action === 'checkin') {
@@ -480,14 +537,13 @@ function doPost(e) {
           const already = String(rows[i][21]).toUpperCase() === 'YES'
           const scanStatus = already ? 'DUPLICATE_SCAN' : 'ATTENDED'
 
-          // Always append a NEW entry row into the Attendance tab with timestamp!
           sheets.att.appendRow([
             nowStr,
             rows[i][1],
             rows[i][6],
             rows[i][7],
             rows[i][11],
-            rows[i][2],
+            normalizeDay(rows[i][2]),
             rows[i][3],
             rows[i][4],
             rows[i][13],
@@ -508,7 +564,7 @@ function doPost(e) {
               : 'Attendance marked at ' + nowStr + '!',
             name: String(rows[i][6]),
             pass_id: String(rows[i][1]),
-            day: String(rows[i][2]),
+            day: normalizeDay(rows[i][2]),
             slot: String(rows[i][3]),
             time_window: String(rows[i][4]),
             checked_in_at: already ? String(rows[i][22]) : nowStr,

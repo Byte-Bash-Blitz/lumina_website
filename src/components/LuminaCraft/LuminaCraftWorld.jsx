@@ -11,7 +11,58 @@ import {
   loadLastPass,
   subscribeShowcaseStats,
 } from './showcaseService'
-import { SHOWCASE_CONFIG } from './showcaseConfig'
+import { SHOWCASE_CONFIG, normalizeDayLabel } from './showcaseConfig'
+import { VoicePlayer } from './voicePlayer'
+
+/** Crisp camera symbol icon for switching between 3rd-person and 1st-person view. */
+const CameraSwitchIcon = ({ firstPerson }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="square"
+    strokeLinejoin="miter"
+    aria-hidden="true"
+    style={{ width: 15, height: 15, display: 'block' }}
+  >
+    <path d="M3 8h4l2-3h6l2 3h4v11H3V8z" />
+    <circle cx="12" cy="13.5" r="3.4" fill={firstPerson ? '#f7b2d1' : 'none'} />
+    {firstPerson && <circle cx="12" cy="13.5" r="1.1" fill="#141020" stroke="none" />}
+  </svg>
+)
+
+/** Crisp pixel-art pickaxe SVG icon for the round translucent Mine fire button. */
+const PixelPickaxeIcon = ({ active }) => (
+  <svg
+    viewBox="0 0 16 16"
+    aria-hidden="true"
+    style={{
+      width: 34,
+      height: 34,
+      imageRendering: 'pixelated',
+      transform: active ? 'rotate(-34deg) scale(1.06)' : 'rotate(-6deg)',
+      transition: 'transform 120ms cubic-bezier(0.22, 1, 0.36, 1)',
+      filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.55))',
+    }}
+  >
+    {/* Handle */}
+    <rect x="3" y="12" width="2" height="2" fill="#6b4423" />
+    <rect x="4" y="11" width="2" height="2" fill="#8d5d34" />
+    <rect x="5" y="10" width="2" height="2" fill="#6b4423" />
+    <rect x="6" y="9" width="2" height="2" fill="#8d5d34" />
+    <rect x="7" y="8" width="2" height="2" fill="#6b4423" />
+    <rect x="8" y="7" width="2" height="2" fill="#8d5d34" />
+    <rect x="9" y="6" width="2" height="2" fill="#e5a93c" />
+    {/* Crystal pickaxe head */}
+    <rect x="5" y="2" width="5" height="2" fill="#f7b2d1" />
+    <rect x="9" y="3" width="3" height="2" fill="#f48fb1" />
+    <rect x="11" y="4" width="2" height="3" fill="#fff0f6" />
+    <rect x="12" y="6" width="2" height="3" fill="#ec4899" />
+    <rect x="3" y="3" width="3" height="2" fill="#fff0f6" />
+    <rect x="10" y="2" width="2" height="2" fill="#ffd6e7" />
+  </svg>
+)
 
 function hasWebGL() {
   try {
@@ -111,7 +162,7 @@ const VirtualJoystick = ({ onChange }) => {
       }}
       onPointerUp={reset}
       onPointerCancel={reset}
-      className="relative w-24 h-24 rounded-full bg-black/35 border-2 border-white/40 backdrop-blur-sm flex items-center justify-center"
+      className="relative w-24 h-24 rounded-full bg-black/45 border-2 border-white/40 sm:backdrop-blur-sm flex items-center justify-center"
     >
       <div
         className="w-10 h-10 rounded-full bg-[#f5c2d4]/90 border-2 border-white shadow-[0_2px_8px_rgba(0,0,0,0.45)] transition-transform duration-75"
@@ -141,12 +192,33 @@ const LuminaCraftWorld = () => {
   const [nearCrystal, setNearCrystal] = useState(false)
   const [underwater, setUnderwater] = useState(false)
   const [mineProgress, setMineProgress] = useState(0)
+  const [isSwinging, setIsSwinging] = useState(false)
   const [blockBroken, setBlockBroken] = useState(false)
   const [achievement, setAchievement] = useState(null)
   const [activePass, setActivePass] = useState(() => loadLastPass())
   const [freshSessionKey, setFreshSessionKey] = useState(0)
   const [showLookup, setShowLookup] = useState(false)
   const [engineError, setEngineError] = useState('')
+  const [welcomePrompt, setWelcomePrompt] = useState('idle') // idle | open | closed
+  const [voicePlaying, setVoicePlaying] = useState(null) // null | 'welcome' | 'thanks'
+  const voiceRef = useRef(null)
+  const mutedRef = useRef(false)
+  const welcomeShownRef = useRef(false)
+  const welcomeAutoCloseRef = useRef(null)
+  const justRegisteredRef = useRef(false)
+  const thanksPlayedIdsRef = useRef(new Set())
+  const frameSnapRef = useRef({
+    dist: 19,
+    near: false,
+    uw: false,
+    mp: 0,
+    swing: false,
+    broken: false,
+    catVis: false,
+    catMsg: '',
+    catX: 0,
+    catY: 0,
+  })
   const [stats, setStats] = useState({
     total: 0,
     day1: 0,
@@ -234,14 +306,33 @@ const LuminaCraftWorld = () => {
           nearCrystal: near,
           underwater: uw,
           mineProgress: mp,
+          isMining: swinging,
           blockBroken: broken,
         }) => {
-          setCatHud(c)
-          setDistCrystal(d)
-          setNearCrystal(near)
-          setUnderwater(Boolean(uw))
-          setMineProgress(mp)
-          setBlockBroken(broken)
+          // Gate React updates so idle frames trigger ZERO unnecessary re-renders!
+          const s = frameSnapRef.current
+          if (d !== s.dist) { s.dist = d; setDistCrystal(d) }
+          if (near !== s.near) { s.near = near; setNearCrystal(near) }
+          if (Boolean(uw) !== s.uw) { s.uw = Boolean(uw); setUnderwater(Boolean(uw)) }
+          if (Math.abs(mp - s.mp) > 0.008 || (mp === 0 && s.mp !== 0) || (mp === 1 && s.mp !== 1)) {
+            s.mp = mp
+            setMineProgress(mp)
+          }
+          if (Boolean(swinging) !== s.swing) { s.swing = Boolean(swinging); setIsSwinging(Boolean(swinging)) }
+          if (broken !== s.broken) { s.broken = broken; setBlockBroken(broken) }
+          const cx = Math.round(c.x)
+          const cy = Math.round(c.y)
+          if (
+            c.visible !== s.catVis ||
+            c.message !== s.catMsg ||
+            (c.visible && (Math.abs(cx - s.catX) > 2 || Math.abs(cy - s.catY) > 2))
+          ) {
+            s.catVis = c.visible
+            s.catMsg = c.message
+            s.catX = cx
+            s.catY = cy
+            setCatHud({ visible: c.visible, message: c.message, x: cx, y: cy })
+          }
         },
       })
       engineRef.current = engine
@@ -268,14 +359,75 @@ const LuminaCraftWorld = () => {
     }
   }
 
+  useEffect(() => {
+    mutedRef.current = muted
+  }, [muted])
+
+  useEffect(() => {
+    const vp = new VoicePlayer({
+      onPlayingChange: (key) => {
+        setVoicePlaying(key)
+        engineRef.current?.setVoiceDucked(Boolean(key))
+      },
+    })
+    voiceRef.current = vp
+    return () => {
+      if (welcomeAutoCloseRef.current) clearTimeout(welcomeAutoCloseRef.current)
+      vp.dispose()
+      voiceRef.current = null
+    }
+  }, [])
+
+  // Show the compact side alert once after entering & taking one step!
+  useEffect(() => {
+    if (started && hasMoved && phase === 'explore' && !welcomeShownRef.current) {
+      welcomeShownRef.current = true
+      setWelcomePrompt('open')
+      voiceRef.current?.preload('welcome')
+    }
+  }, [started, hasMoved, phase])
+
+  const handleCloseWelcomePrompt = useCallback(() => {
+    if (welcomeAutoCloseRef.current) {
+      clearTimeout(welcomeAutoCloseRef.current)
+      welcomeAutoCloseRef.current = null
+    }
+    if (voiceRef.current?.currentKey === 'welcome') {
+      voiceRef.current.stop()
+    }
+    setWelcomePrompt('closed')
+  }, [])
+
+  const handlePlayWelcomeVoice = useCallback(() => {
+    if (welcomeAutoCloseRef.current) {
+      clearTimeout(welcomeAutoCloseRef.current)
+      welcomeAutoCloseRef.current = null
+    }
+    if (voiceRef.current?.currentKey === 'welcome') {
+      voiceRef.current.stop()
+      return
+    }
+    voiceRef.current?.play('welcome', {
+      onEnded: () => {
+        welcomeAutoCloseRef.current = window.setTimeout(() => {
+          setWelcomePrompt('closed')
+        }, 400)
+      },
+    })
+  }, [])
+
   const handleEnter = () => {
     if (viewport.isMobileTouch && !viewport.isPortrait) {
       tryEnterFullscreenLandscape().catch(() => {})
     }
+    voiceRef.current?.preload('welcome')
     engineRef.current?.startExploring()
   }
 
   const handleRegistrationSuccess = (pass) => {
+    justRegisteredRef.current = true
+    setWelcomePrompt('closed')
+    voiceRef.current?.preload('thanks')
     setActivePass(pass)
     setPhase('crafting')
     engineRef.current?.setPhase('crafting')
@@ -288,9 +440,29 @@ const LuminaCraftWorld = () => {
     engineRef.current?.setPhase('pass')
   }, [showAchievement])
 
+  const formatBookedSlotLine = (pass) => {
+    if (!pass) return ''
+    const dayLbl = normalizeDayLabel(pass.day || pass.event_id)
+    const parts = [dayLbl, pass.slot, pass.time_window].filter(Boolean)
+    return parts.join(' · ')
+  }
+
   const handleFinishEnding = () => {
+    const passKey = activePass?.pass_id || activePass?.id || ''
+    // Play thanks voice ONE time only when celebrating right after a fresh registration!
+    if (
+      justRegisteredRef.current &&
+      (!passKey || !thanksPlayedIdsRef.current.has(passKey))
+    ) {
+      justRegisteredRef.current = false
+      if (passKey) thanksPlayedIdsRef.current.add(passKey)
+      if (!mutedRef.current) {
+        voiceRef.current?.play('thanks')
+      }
+    }
+    const slotLine = formatBookedSlotLine(activePass)
     setPhase('ending')
-    engineRef.current?.setPhase('ending')
+    engineRef.current?.setPhase('ending', slotLine)
   }
 
   const handleCloseToExplore = () => {
@@ -301,9 +473,15 @@ const LuminaCraftWorld = () => {
   /** Allow registering again in the exact same browser window without refreshing! */
   const handleRegisterAnother = (openBookDirectly = false) => {
     clearDraft()
+    justRegisteredRef.current = false
+    voiceRef.current?.stop()
     setActivePass(null)
     setBlockBroken(false)
     setMineProgress(0)
+    setIsSwinging(false)
+    frameSnapRef.current.broken = false
+    frameSnapRef.current.mp = 0
+    frameSnapRef.current.swing = false
     setFreshSessionKey((k) => k + 1)
     if (engineRef.current) {
       engineRef.current.resetForNewRegistration(openBookDirectly)
@@ -440,13 +618,13 @@ const LuminaCraftWorld = () => {
             <div className="pointer-events-auto flex flex-col sm:flex-row items-start sm:items-center gap-1.5 sm:gap-2 shrink-0">
               <Link
                 to="/"
-                className="px-2 sm:px-2.5 py-1.5 sm:py-2 bg-[#141020]/75 hover:bg-[#141020]/90 text-white border-2 border-white/25 backdrop-blur-sm text-[7px] sm:text-[9px] uppercase shadow-[2px_2px_0_rgba(0,0,0,0.45)] whitespace-nowrap"
+                className="px-2 sm:px-2.5 py-1.5 sm:py-2 bg-[#141020]/80 hover:bg-[#141020]/95 text-white border-2 border-white/25 sm:backdrop-blur-sm text-[7px] sm:text-[9px] uppercase shadow-[2px_2px_0_rgba(0,0,0,0.45)] whitespace-nowrap"
               >
                 Home
               </Link>
 
               {started && phase === 'explore' && (
-                <div className="inline-flex w-fit max-w-full overflow-hidden items-center gap-1.5 px-2.5 py-1 sm:py-1.5 bg-[#141020]/75 border-2 border-[#f59ab9]/70 backdrop-blur-sm shadow-[2px_2px_0_rgba(0,0,0,0.4)]">
+                <div className="inline-flex w-fit max-w-full overflow-hidden items-center gap-1.5 px-2.5 py-1 sm:py-1.5 bg-[#141020]/80 border-2 border-[#f59ab9]/70 sm:backdrop-blur-sm shadow-[2px_2px_0_rgba(0,0,0,0.4)]">
                   <img
                     src="/lumina.webp"
                     alt=""
@@ -461,7 +639,7 @@ const LuminaCraftWorld = () => {
 
               <Link
                 to="/showcase/monument"
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#141020]/75 hover:bg-[#141020]/90 border-2 border-[#ffd166]/60 text-[10px] font-bold text-[#ffe7a3] backdrop-blur-sm shadow-[2px_2px_0_rgba(0,0,0,0.4)]"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#141020]/80 hover:bg-[#141020]/95 border-2 border-[#ffd166]/60 text-[10px] font-bold text-[#ffe7a3] sm:backdrop-blur-sm shadow-[2px_2px_0_rgba(0,0,0,0.4)]"
                 style={mono}
               >
                 {stats.total} Registered
@@ -473,16 +651,18 @@ const LuminaCraftWorld = () => {
                 <button
                   type="button"
                   onClick={() => engineRef.current?.togglePOV()}
-                  className="px-2 sm:px-2.5 py-1.5 sm:py-2 bg-[#141020]/75 hover:bg-[#141020]/90 text-white border-2 border-white/25 backdrop-blur-sm text-[7px] sm:text-[9px] uppercase shadow-[2px_2px_0_rgba(0,0,0,0.45)] whitespace-nowrap"
+                  aria-label={firstPerson ? 'Switch to third-person view' : 'Switch to first-person view'}
+                  title={firstPerson ? 'Switch to third-person view' : 'Switch to first-person view'}
+                  className="px-2 sm:px-2.5 py-1.5 sm:py-2 bg-[#141020]/80 hover:bg-[#141020]/95 text-white border-2 border-white/25 sm:backdrop-blur-sm shadow-[2px_2px_0_rgba(0,0,0,0.45)] flex items-center justify-center"
                 >
-                  {firstPerson ? '1ST' : '3RD'}
+                  <CameraSwitchIcon firstPerson={firstPerson} />
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => setShowLookup(true)}
-                className="px-2 sm:px-2.5 py-1.5 sm:py-2 bg-[#141020]/75 hover:bg-[#141020]/90 text-[#cfe5ff] border-2 border-white/25 backdrop-blur-sm text-[7px] sm:text-[8px] uppercase shadow-[2px_2px_0_rgba(0,0,0,0.45)] whitespace-nowrap"
+                className="px-2 sm:px-2.5 py-1.5 sm:py-2 bg-[#141020]/80 hover:bg-[#141020]/95 text-[#cfe5ff] border-2 border-white/25 sm:backdrop-blur-sm text-[7px] sm:text-[8px] uppercase shadow-[2px_2px_0_rgba(0,0,0,0.45)] whitespace-nowrap"
               >
                 <span className="sm:hidden">Pass</span>
                 <span className="hidden sm:inline">My Pass</span>
@@ -499,7 +679,7 @@ const LuminaCraftWorld = () => {
                           else tryEnterFullscreenLandscape().catch(() => {})
                         }
                   }
-                  className="px-2 py-1.5 bg-[#141020]/75 hover:bg-[#141020]/90 text-[#ffe5b5] border-2 border-white/25 backdrop-blur-sm text-[7px] uppercase shadow-[2px_2px_0_rgba(0,0,0,0.45)] whitespace-nowrap"
+                  className="px-2 py-1.5 bg-[#141020]/80 hover:bg-[#141020]/95 text-[#ffe5b5] border-2 border-white/25 sm:backdrop-blur-sm text-[7px] uppercase shadow-[2px_2px_0_rgba(0,0,0,0.45)] whitespace-nowrap"
                 >
                   {viewport.isPortrait ? 'LANDSCAPE' : isFullscreen ? 'EXIT' : 'FULL'}
                 </button>
@@ -513,7 +693,7 @@ const LuminaCraftWorld = () => {
                     const next = order[(order.indexOf(quality) + 1) % order.length]
                     engineRef.current?.setQuality(next)
                   }}
-                  className="px-2.5 py-2 bg-[#141020]/75 hover:bg-[#141020]/90 text-[#ffe5b5] border-2 border-white/25 backdrop-blur-sm text-[8px] uppercase shadow-[2px_2px_0_rgba(0,0,0,0.45)]"
+                  className="px-2.5 py-2 bg-[#141020]/80 hover:bg-[#141020]/95 text-[#ffe5b5] border-2 border-white/25 sm:backdrop-blur-sm text-[8px] uppercase shadow-[2px_2px_0_rgba(0,0,0,0.45)]"
                 >
                   {quality.toUpperCase()}
                 </button>
@@ -524,9 +704,11 @@ const LuminaCraftWorld = () => {
                 onClick={() => {
                   const next = !muted
                   setMuted(next)
+                  mutedRef.current = next
+                  if (next) voiceRef.current?.stop()
                   engineRef.current?.setMuted(next)
                 }}
-                className="px-2 sm:px-2.5 py-1.5 sm:py-2 bg-[#141020]/75 hover:bg-[#141020]/90 text-white border-2 border-white/25 backdrop-blur-sm text-[7px] sm:text-[9px] uppercase shadow-[2px_2px_0_rgba(0,0,0,0.45)] whitespace-nowrap"
+                className="px-2 sm:px-2.5 py-1.5 sm:py-2 bg-[#141020]/80 hover:bg-[#141020]/95 text-white border-2 border-white/25 sm:backdrop-blur-sm text-[7px] sm:text-[9px] uppercase shadow-[2px_2px_0_rgba(0,0,0,0.45)] whitespace-nowrap"
               >
                 {muted ? 'OFF' : 'SFX'}
               </button>
@@ -545,6 +727,81 @@ const LuminaCraftWorld = () => {
             </div>
           )}
 
+          {/* Compact non-blocking side alert: Ex Lo's Instructions (once after first step!) */}
+          {started && phase === 'explore' && welcomePrompt === 'open' && (
+            <aside
+              role="region"
+              aria-label="Ex Lo's Instructions"
+              className="fixed z-30 shadow-[4px_4px_0_rgba(0,0,0,0.65)]"
+              style={{
+                left: 'max(0.65rem, env(safe-area-inset-left))',
+                top: viewport.isMobileTouch && viewport.isPortrait ? 92 : 64,
+                width: viewport.isMobileTouch ? 236 : 258,
+                backgroundColor: 'rgba(22, 16, 34, 0.94)',
+                borderWidth: 2,
+                borderStyle: 'solid',
+                borderColor: '#f5a9c4',
+                padding: '10px 10px 10px 11px',
+              }}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <img
+                    src="/lumina.webp"
+                    alt=""
+                    aria-hidden="true"
+                    className="w-5 h-5 object-contain shrink-0"
+                    style={{ mixBlendMode: 'lighten' }}
+                  />
+                  <p className="text-[11px] font-bold text-[#ffeef5] leading-tight" style={mono}>
+                    Ex Lo&apos;s Instructions
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCloseWelcomePrompt}
+                  aria-label="Close instructions"
+                  className="shrink-0 w-5 h-5 flex items-center justify-center text-[11px] font-bold text-[#ffd8e7] hover:text-white"
+                  style={{
+                    ...mono,
+                    backgroundColor: 'rgba(255,255,255,0.08)',
+                    border: '1px solid rgba(255,255,255,0.22)',
+                    lineHeight: 1,
+                  }}
+                >
+                  X
+                </button>
+              </div>
+              <div className="mt-2.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePlayWelcomeVoice}
+                  className="flex-1 py-1.5 px-2.5 text-[9px] uppercase font-bold active:translate-y-0.5"
+                  style={{
+                    backgroundColor: voicePlaying === 'welcome' ? '#ffd166' : '#f5b6cc',
+                    color: '#281122',
+                    border: '2px solid #6e2a46',
+                    borderTopColor: voicePlaying === 'welcome' ? '#fff3c4' : '#fff0f6',
+                    borderLeftColor: voicePlaying === 'welcome' ? '#fff3c4' : '#fff0f6',
+                  }}
+                >
+                  {voicePlaying === 'welcome' ? 'Stop' : 'Hear'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseWelcomePrompt}
+                  className="py-1.5 px-3 text-[9px] uppercase font-bold text-[#e5dce8] active:translate-y-0.5"
+                  style={{
+                    backgroundColor: '#251c35',
+                    border: '2px solid rgba(255,255,255,0.28)',
+                  }}
+                >
+                  Skip
+                </button>
+              </div>
+            </aside>
+          )}
+
           {/* First-person crosshair */}
           {started && firstPerson && phase === 'explore' && (
             <div className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-3 h-3 opacity-85" aria-hidden="true">
@@ -559,7 +816,7 @@ const LuminaCraftWorld = () => {
               className="pointer-events-none fixed z-20 -translate-x-1/2 -translate-y-full max-w-[78vw]"
               style={{
                 left: `clamp(110px, ${Math.round(catHud.x)}px, calc(100vw - 110px))`,
-                top: `clamp(88px, ${Math.round(catHud.y)}px, calc(100dvh - 110px))`,
+                top: `clamp(88px, ${Math.round(catHud.y)}px, ${phase === 'ending' ? 'calc(100dvh - 190px)' : 'calc(100dvh - 110px)'})`,
               }}
             >
               <div className="bg-[#fff8ee]/95 text-[#2b1f29] border-2 border-[#5b384c] px-2.5 py-1.5 shadow-[3px_3px_0_rgba(0,0,0,0.45)] text-center">
@@ -571,12 +828,21 @@ const LuminaCraftWorld = () => {
             </div>
           )}
 
-          {/* Clean Hold-to-Mine button (no clutter!) */}
-          {started && phase === 'explore' && nearCrystal && !blockBroken && (
-            <div className="fixed bottom-24 sm:bottom-8 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center">
+          {/* Floating Round Translucent Pickaxe Mine Button (fire-button style; disappears after breaking!) */}
+          {started && phase === 'explore' && nearCrystal && !blockBroken && (() => {
+            const radius = 33
+            const circ = 2 * Math.PI * radius
+            const dashOffset = circ * (1 - Math.max(0, Math.min(1, mineProgress)))
+            const posStyle = viewport.isMobileTouch
+              ? viewport.isPortrait
+                ? { bottom: 148, right: 'max(1rem, env(safe-area-inset-right))' }
+                : { bottom: 96, right: 'max(1.25rem, env(safe-area-inset-right))' }
+              : { bottom: 32, right: 32 }
+
+            return (
               <button
                 type="button"
-                style={{ touchAction: 'none', userSelect: 'none' }}
+                aria-label="Mine crystal block"
                 onPointerDown={(e) => {
                   e.preventDefault()
                   engineRef.current?.setMiningHeld(true)
@@ -584,16 +850,63 @@ const LuminaCraftWorld = () => {
                 onPointerUp={() => engineRef.current?.setMiningHeld(false)}
                 onPointerLeave={() => engineRef.current?.setMiningHeld(false)}
                 onPointerCancel={() => engineRef.current?.setMiningHeld(false)}
-                className="px-5 py-3 bg-[#f7b2cd] hover:bg-[#ffc6dc] text-[#281122] border-4 border-[#6e2a46] border-t-[#fff0f6] border-l-[#fff0f6] text-[9px] sm:text-[10px] uppercase shadow-[4px_4px_0_rgba(0,0,0,0.6)] active:translate-y-0.5"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    engineRef.current?.triggerMineSwing()
+                  }
+                }}
+                className="fixed z-20 flex items-center justify-center rounded-full active:scale-95 transition-transform"
+                style={{
+                  ...posStyle,
+                  width: viewport.isMobileTouch ? 72 : 80,
+                  height: viewport.isMobileTouch ? 72 : 80,
+                  touchAction: 'none',
+                  userSelect: 'none',
+                  background: isSwinging
+                    ? 'radial-gradient(circle, rgba(247,178,205,0.48) 0%, rgba(28,14,28,0.52) 100%)'
+                    : 'radial-gradient(circle, rgba(255,235,244,0.22) 0%, rgba(18,12,24,0.44) 100%)',
+                  border: '2px solid rgba(255,220,234,0.68)',
+                  boxShadow: isSwinging
+                    ? '0 0 18px rgba(247,178,205,0.65), inset 0 0 12px rgba(255,240,246,0.25)'
+                    : '0 4px 16px rgba(0,0,0,0.45), inset 0 0 10px rgba(255,255,255,0.12)',
+                }}
               >
-                {mineProgress > 0.04 ? `Mining ${Math.round(mineProgress * 100)}%` : 'Hold to Mine'}
+                <svg
+                  viewBox="0 0 76 76"
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full pointer-events-none"
+                  style={{ transform: 'rotate(-90deg)' }}
+                >
+                  <circle
+                    cx="38"
+                    cy="38"
+                    r={radius}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.22)"
+                    strokeWidth="4"
+                  />
+                  <circle
+                    cx="38"
+                    cy="38"
+                    r={radius}
+                    fill="none"
+                    stroke={mineProgress >= 0.75 ? '#ffd166' : '#f7b2d1'}
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeDasharray={circ}
+                    strokeDashoffset={dashOffset}
+                    style={{ transition: 'stroke-dashoffset 120ms linear' }}
+                  />
+                </svg>
+                <PixelPickaxeIcon active={isSwinging} />
               </button>
-            </div>
-          )}
+            )
+          })()}
 
           {/* Open Chest button after crystal breaks */}
           {started && phase === 'explore' && blockBroken && nearCrystal && (
-            <div className="fixed bottom-24 sm:bottom-8 left-1/2 -translate-x-1/2 z-20">
+            <div className="fixed bottom-36 sm:bottom-8 left-1/2 -translate-x-1/2 z-20">
               <button
                 type="button"
                 onClick={() => {
@@ -628,7 +941,7 @@ const LuminaCraftWorld = () => {
                   Register Now
                 </button>
                 <p className="text-[10px] sm:text-[11px] font-bold text-white/95 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" style={mono}>
-                  {stats.total} {stats.total === 1 ? 'Creator' : 'Creators'} Joined · Google Meet
+                  {stats.total} Registered
                 </p>
               </div>
             </div>
@@ -638,7 +951,7 @@ const LuminaCraftWorld = () => {
           {started && phase === 'explore' && !viewport.isMobileTouch && !hasMoved && !nearCrystal && (
             <div className="pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 bg-[#141020]/60 border border-white/20">
               <p className="text-[10px] font-bold text-[#fff3e8] whitespace-nowrap" style={mono}>
-                WASD Move · Space Jump · Hold E Mine
+                WASD Move · Space Jump · E Mine
               </p>
             </div>
           )}
@@ -659,9 +972,9 @@ const LuminaCraftWorld = () => {
                   type="button"
                   onClick={() => engineRef.current?.followCat()}
                   style={{ touchAction: 'manipulation' }}
-                  className="px-3.5 py-2.5 rounded-full bg-[#1a1328]/75 border-2 border-[#f7c0d3]/85 text-[#ffe6f0] text-[8px] uppercase backdrop-blur-sm shadow-[2px_2px_0_rgba(0,0,0,0.45)] whitespace-nowrap active:scale-95"
+                  className="px-3.5 py-2.5 rounded-full bg-[#1a1328]/80 border-2 border-[#f7c0d3]/85 text-[#ffe6f0] text-[8px] uppercase sm:backdrop-blur-sm shadow-[2px_2px_0_rgba(0,0,0,0.45)] whitespace-nowrap active:scale-95"
                 >
-                  Follow Cat
+                  Cat
                 </button>
                 <button
                   type="button"
@@ -683,6 +996,7 @@ const LuminaCraftWorld = () => {
             <RegistrationBook
               registrationOpen={stats.registrationOpen}
               isDemo={stats.isDemo}
+              initialBookedSlots={stats.bookedSlots}
               freshSessionKey={freshSessionKey}
               onClose={handleCloseToExplore}
               onOpenLookup={() => setShowLookup(true)}
@@ -704,16 +1018,23 @@ const LuminaCraftWorld = () => {
             />
           )}
 
-          {/* Phase 6: Calm Lumina Cat Ending Pullback */}
+          {/* Phase 6: Calm Lumina Cat Ending Pullback (shows exact booked slot date & time!) */}
           {phase === 'ending' && (
             <div className="pointer-events-none fixed inset-x-0 bottom-5 sm:bottom-8 z-30 flex justify-center px-4">
-              <div className="pointer-events-auto max-w-md w-full bg-[#161022]/90 border-4 border-[#f5a9c4] p-4 text-center shadow-[5px_5px_0_rgba(0,0,0,0.7)] backdrop-blur-sm">
+              <div
+                className="pointer-events-auto max-w-md w-full border-4 border-[#f5a9c4] p-4 text-center shadow-[5px_5px_0_rgba(0,0,0,0.75)] sm:backdrop-blur-sm"
+                style={{ backgroundColor: 'rgba(22, 16, 34, 0.94)' }}
+              >
                 <p className="text-[11px] sm:text-xs font-bold text-[#ffeef5] leading-relaxed" style={mono}>
-                  &ldquo;Your creation is registered. See you on Google Meet.&rdquo;
+                  {activePass
+                    ? `See you on ${normalizeDayLabel(activePass.day || activePass.event_id)}!`
+                    : 'Your creation is registered!'}
                 </p>
-                <p className="text-[11px] font-bold text-[#ffd166] mt-1.5" style={mono}>
-                  7:00 PM – 10:00 PM IST · 10 min per slot
-                </p>
+                {activePass && (
+                  <p className="text-[11px] sm:text-xs font-bold text-[#ffd166] mt-1.5" style={mono}>
+                    {[activePass.slot, activePass.time_window].filter(Boolean).join(' · ')}
+                  </p>
+                )}
                 <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
@@ -750,6 +1071,7 @@ const LuminaCraftWorld = () => {
               onClose={() => setShowLookup(false)}
               onFoundPass={(pass) => {
                 setShowLookup(false)
+                justRegisteredRef.current = false
                 setActivePass(pass)
                 setPhase('pass')
                 engineRef.current?.setPhase('pass')

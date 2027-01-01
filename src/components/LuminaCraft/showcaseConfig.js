@@ -1,6 +1,6 @@
 /**
- * Central config for LUMINA CRAFT — Project Showcase.
- * Update event date, time, venue, and year prefix here anytime.
+ * Central config for Project Showcase.
+ * Dates: Jan 9 & Jan 10, 2027 · 7:10 PM – 9:30 PM IST (14 × 10-min slots per day).
  */
 export const SHOWCASE_CONFIG = {
   eventTitle: 'Project Showcase',
@@ -9,16 +9,23 @@ export const SHOWCASE_CONFIG = {
   yearPrefix: '2027',
   day1EventId: 'project_showcase_community_2025',
   day2EventId: 'project_showcase_community_2025_day2',
-  // Auto slot assignment hook ('auto' now; ready to expand to 'manual' later)
-  slotMode: 'auto',
-  softSlotsPerDay: 20,        // First 20 -> Day 1, next 20 -> Day 2, 41+ split evenly across Day 1 & Day 2
-  slotStartMinutes: 19 * 60,  // 7:00 PM IST on both days
-  slotDurationMinutes: 10,    // 10 mins per participant
-  baseWindowMinutes: 180,     // 7:00 PM – 10:00 PM base window (18 × 10 min)
-  dateDisplay: 'TBA · 2027',
-  timeDisplay: '07:00 PM – 10:00 PM IST',
+  day1Label: 'Jan 9',
+  day2Label: 'Jan 10',
+  day1IsoDate: '2027-01-09',
+  day2IsoDate: '2027-01-10',
+  slotMode: 'manual',
+  softSlotsPerDay: 14,              // STRICTLY 14 slots per day (Jan 9: 14, Jan 10: 14 = 28 max)
+  maxSlotsPerDay: 14,
+  totalMaxSlots: 28,
+  slotStartMinutes: 19 * 60 + 10,   // 7:10 PM IST on both days
+  slotDurationMinutes: 10,          // 10 mins per participant
+  baseWindowMinutes: 140,           // 7:10 PM – 9:30 PM IST
+  dateDisplay: 'Jan 9 & Jan 10, 2027',
+  timeDisplay: '07:10 PM – 09:30 PM IST',
   venueDisplay: 'Google Meet',
 }
+
+export const SHOWCASE_DAYS = [SHOWCASE_CONFIG.day1Label, SHOWCASE_CONFIG.day2Label]
 
 export const CLAN_THEMES = {
   Lumina: {
@@ -80,19 +87,6 @@ export const CLAN_THEMES = {
 }
 
 export const CLAN_LIST = ['Lumina', 'Aura7f', 'Belmonts', 'Shadastria Adepti']
-export const DEPARTMENTS = ['CSE', 'AI & DS']
-export const YEARS = ['1', '2', '3', '4']
-export const SECTIONS = ['A', 'B']
-export const CATEGORIES = [
-  'AI / Automation',
-  'Web App',
-  'Cybersecurity',
-  'Data / ETL',
-  'Mobile App',
-  'IoT / Hardware',
-  'Game / 3D',
-  'EdTech / Utility',
-]
 
 export function getClanTheme(clanName) {
   const key = String(clanName ?? '').trim().toLowerCase()
@@ -100,15 +94,28 @@ export function getClanTheme(clanName) {
   return match ?? CLAN_THEMES.Lumina
 }
 
-export function formatYearDisplay(year) {
-  const map = { '1': 'I Year', '2': 'II Year', '3': 'III Year', '4': 'IV Year' }
-  return map[String(year)] ?? `Year ${year || '?'}`
+/** Normalize legacy "Day 1"/"Day 2" or date strings cleanly into "Jan 9" / "Jan 10". */
+export function normalizeDayLabel(eventIdOrDay) {
+  const s = String(eventIdOrDay ?? '').trim().toLowerCase()
+  if (
+    s === SHOWCASE_CONFIG.day2EventId.toLowerCase() ||
+    s === 'day 2' ||
+    s === 'jan 10' ||
+    s.includes('jan 10') ||
+    s.includes('day2')
+  ) {
+    return SHOWCASE_CONFIG.day2Label
+  }
+  return SHOWCASE_CONFIG.day1Label
 }
 
 export function getStageLabel(eventIdOrDay) {
-  const s = String(eventIdOrDay ?? '')
-  if (s === SHOWCASE_CONFIG.day2EventId || s === 'Day 2') return 'Day 2'
-  return 'Day 1'
+  return normalizeDayLabel(eventIdOrDay)
+}
+
+export function formatYearDisplay(year) {
+  const map = { '1': 'I Year', '2': 'II Year', '3': 'III Year', '4': 'IV Year' }
+  return map[String(year)] ?? (year ? `Year ${year}` : '')
 }
 
 export function formatMinutes12h(totalMins) {
@@ -134,38 +141,41 @@ export function computeSlotTimeWindow(
   }
 }
 
-/**
- * Auto-assign Day 1 & Day 2 ONLY (never creates Day 3).
- * - First 20 -> Day 1 (10 min each starting 7:00 PM)
- * - Next 20  -> Day 2 (10 min each starting 7:00 PM)
- * - 41+      -> Split evenly between Day 1 & Day 2 with extended 10-min timing past 10:00 PM
- */
-export function assignDayAndSlot(day1Count, day2Count) {
-  const batch = SHOWCASE_CONFIG.softSlotsPerDay
-  let day = 'Day 1'
-  let slotNum = day1Count + 1
-  if (day1Count < batch) {
-    day = 'Day 1'
-    slotNum = day1Count + 1
-  } else if (day2Count < batch) {
-    day = 'Day 2'
-    slotNum = day2Count + 1
-  } else if (day1Count <= day2Count) {
-    day = 'Day 1'
-    slotNum = day1Count + 1
-  } else {
-    day = 'Day 2'
-    slotNum = day2Count + 1
+/** Auto-assign fallback strictly within 14 slots/day across Jan 9 & Jan 10 (28 max). */
+export function assignDayAndSlot(day1Taken = [], day2Taken = []) {
+  const cap = SHOWCASE_CONFIG.maxSlotsPerDay
+  const set1 = new Set(Array.isArray(day1Taken) ? day1Taken : [])
+  const set2 = new Set(Array.isArray(day2Taken) ? day2Taken : [])
+
+  for (let i = 1; i <= cap; i++) {
+    const label = `Slot ${String(i).padStart(2, '0')}`
+    if (!set1.has(label)) {
+      const { timeWindow } = computeSlotTimeWindow(i)
+      return {
+        day: SHOWCASE_CONFIG.day1Label,
+        event_id: SHOWCASE_CONFIG.day1EventId,
+        slotNum: i,
+        slot: label,
+        time_window: timeWindow,
+        extended_slot: false,
+      }
+    }
   }
-  const { timeWindow, isExtended } = computeSlotTimeWindow(slotNum)
-  return {
-    day,
-    event_id: day === 'Day 2' ? SHOWCASE_CONFIG.day2EventId : SHOWCASE_CONFIG.day1EventId,
-    slotNum,
-    slot: `Slot ${String(slotNum).padStart(2, '0')}`,
-    time_window: timeWindow,
-    extended_slot: isExtended,
+  for (let i = 1; i <= cap; i++) {
+    const label = `Slot ${String(i).padStart(2, '0')}`
+    if (!set2.has(label)) {
+      const { timeWindow } = computeSlotTimeWindow(i)
+      return {
+        day: SHOWCASE_CONFIG.day2Label,
+        event_id: SHOWCASE_CONFIG.day2EventId,
+        slotNum: i,
+        slot: label,
+        time_window: timeWindow,
+        extended_slot: false,
+      }
+    }
   }
+  return null
 }
 
 /** Parse slot number from "Slot 05" style label. */
@@ -174,19 +184,20 @@ export function parseSlotNumber(slotLabel) {
   return m ? Number(m[0]) : 1
 }
 
-/** Generate a downloadable .ics calendar reminder for the participant's Google Meet slot. */
+/** Generate a downloadable .ics calendar reminder for the exact Jan 9 / Jan 10 2027 IST slot. */
 export function downloadSlotCalendarIcs(pass, eventMeta = {}) {
   const slotNum = parseSlotNumber(pass.slot)
-  const dayOffset = pass.day === 'Day 2' || pass.event_id === SHOWCASE_CONFIG.day2EventId ? 1 : 0
-  const base = new Date()
-  base.setDate(base.getDate() + (dayOffset + 7)) // Placeholder date until organiser sets event date
-  const startMin = SHOWCASE_CONFIG.slotStartMinutes + (slotNum - 1) * SHOWCASE_CONFIG.slotDurationMinutes
-  const start = new Date(base)
-  start.setHours(Math.floor(startMin / 60), startMin % 60, 0, 0)
-  const end = new Date(start.getTime() + SHOWCASE_CONFIG.slotDurationMinutes * 60 * 1000)
+  const dayLabel = normalizeDayLabel(pass.day || pass.event_id)
+  const isoDay = dayLabel === SHOWCASE_CONFIG.day2Label ? SHOWCASE_CONFIG.day2IsoDate : SHOWCASE_CONFIG.day1IsoDate
+  const [yy, mm, dd] = isoDay.split('-').map(Number)
 
-  const fmt = (d) =>
-    d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+  // IST is UTC+05:30; construct UTC timestamp directly so timezone is exact on any device!
+  const startMinIst = SHOWCASE_CONFIG.slotStartMinutes + (slotNum - 1) * SHOWCASE_CONFIG.slotDurationMinutes
+  const startUtcMs = Date.UTC(yy, mm - 1, dd, 0, 0, 0) + (startMinIst - 330) * 60 * 1000
+  const endUtcMs = startUtcMs + SHOWCASE_CONFIG.slotDurationMinutes * 60 * 1000
+
+  const fmt = (ms) =>
+    new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
 
   const meetInfo = eventMeta?.meet_link ? `\\nGoogle Meet: ${eventMeta.meet_link}` : '\\nVenue: Google Meet'
   const lines = [
@@ -195,12 +206,12 @@ export function downloadSlotCalendarIcs(pass, eventMeta = {}) {
     'PRODID:-//Clan Lumina//Project Showcase//EN',
     'BEGIN:VEVENT',
     `UID:${pass.pass_id || Date.now()}@lumina-showcase`,
-    `DTSTAMP:${fmt(new Date())}`,
-    `DTSTART:${fmt(start)}`,
-    `DTEND:${fmt(end)}`,
-    `SUMMARY:Project Showcase — ${pass.project_title || 'Presentation'} (${pass.slot || 'Slot'})`,
+    `DTSTAMP:${fmt(Date.now())}`,
+    `DTSTART:${fmt(startUtcMs)}`,
+    `DTEND:${fmt(endUtcMs)}`,
+    `SUMMARY:Project Showcase — ${pass.project_title || 'Presentation'} (${dayLabel} · ${pass.slot || 'Slot'})`,
     `LOCATION:${eventMeta?.venue || SHOWCASE_CONFIG.venueDisplay}`,
-    `DESCRIPTION:Participant: ${pass.name || ''} (${pass.pass_id || ''})\\n${getStageLabel(pass.day || pass.event_id)} · ${pass.slot || ''} · ${pass.time_window || ''}${meetInfo}`,
+    `DESCRIPTION:Participant: ${pass.name || ''} (${pass.pass_id || ''})\\nClan: ${pass.clan || ''}\\n${dayLabel} · ${pass.slot || ''} · ${pass.time_window || ''}${meetInfo}`,
     'END:VEVENT',
     'END:VCALENDAR',
   ].join('\r\n')
