@@ -75,6 +75,8 @@ const DynamicCursor = () => {
     opacity: isMobile ? 0.9 : 1,
   };
 
+  if (isMobile) return null;
+
   return <div style={cursorStyle} className="dynamic-cursor-react" />;
 };
 
