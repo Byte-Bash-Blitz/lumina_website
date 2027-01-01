@@ -252,36 +252,6 @@ const LuminaCraftWorld = () => {
     }
   }, [])
 
-  const handleLiveSlotSync = useCallback(({ bookedSlots: nextBooked, registrationOpen: nextOpen }) => {
-    if (!nextBooked) return
-    const d1 = Array.isArray(nextBooked[SHOWCASE_CONFIG.day1Label])
-      ? nextBooked[SHOWCASE_CONFIG.day1Label].length
-      : 0
-    const d2 = Array.isArray(nextBooked[SHOWCASE_CONFIG.day2Label])
-      ? nextBooked[SHOWCASE_CONFIG.day2Label].length
-      : 0
-    const nextTotal = d1 + d2
-    setStats((prev) => {
-      const openChanged =
-        typeof nextOpen === 'boolean' && prev.registrationOpen !== nextOpen
-      const totalChanged = prev.total !== nextTotal
-      if (totalChanged) {
-        engineRef.current?.setMonumentCount(nextTotal)
-      }
-      if (!totalChanged && !openChanged && prev.day1 === d1 && prev.day2 === d2 && prev.bookedSlots === nextBooked) {
-        return prev
-      }
-      return {
-        ...prev,
-        total: nextTotal,
-        day1: d1,
-        day2: d2,
-        bookedSlots: nextBooked,
-        ...(typeof nextOpen === 'boolean' ? { registrationOpen: nextOpen } : {}),
-      }
-    })
-  }, [])
-
   useEffect(() => {
     refreshStats()
     const unsub = subscribeShowcaseStats(refreshStats)
@@ -539,13 +509,10 @@ const LuminaCraftWorld = () => {
             initialBookedSlots={stats.bookedSlots}
             totalRegistered={stats.total}
             freshSessionKey={freshSessionKey}
-            onLiveSync={handleLiveSlotSync}
             onClose={() => setPhase('landing')}
             onOpenLookup={() => setShowLookup(true)}
             onSuccess={handleRegistrationSuccess}
           />
-        ) : phase === 'crafting' ? (
-          <CraftingAnimation onComplete={handleCraftingComplete} />
         ) : phase === 'pass' && activePass ? (
           <ShowcasePass3D
             pass={activePass}
@@ -1036,7 +1003,6 @@ const LuminaCraftWorld = () => {
               initialBookedSlots={stats.bookedSlots}
               totalRegistered={stats.total}
               freshSessionKey={freshSessionKey}
-              onLiveSync={handleLiveSlotSync}
               onClose={handleCloseToExplore}
               onOpenLookup={() => setShowLookup(true)}
               onSuccess={handleRegistrationSuccess}
